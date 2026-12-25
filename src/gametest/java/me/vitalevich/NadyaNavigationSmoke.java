@@ -16,9 +16,11 @@ public final class NadyaNavigationSmoke implements FabricClientGameTest {
     private static void require(boolean value,String what){if(!value)throw new AssertionError(what);}
     private static void check(ClientGameTestContext ctx,String seed){
         try(TestSingleplayerContext world=ctx.worldBuilder().setUseConsistentSettings(false).adjustSettings(ui->ui.setSeed(seed)).create()){
-            world.getClientWorld().waitForChunksRender();
+            // Navigation needs a real connected player, synced item and destination terrain, not
+            // completion of every background render chunk (slow software GL on normal terrain).
+            ctx.waitFor(mc->mc.level!=null&&mc.player!=null&&mc.player.getInventory().countItem(Items.COMPASS)==1,400);
             require(world.getServer().computeOnServer(s->s.overworld().getSeed())==Long.parseLong(seed),"Actual requested world seed");
-            ctx.waitFor(mc->mc.player!=null&&mc.player.getInventory().countItem(Items.COMPASS)==1,400);
+            System.out.println("NADYA_NATURAL_TEIKU_JOIN seed="+seed+" initialCompasses=1");
             BlockPos site=null;int n=0;
             for(;n<70;n++){
                 site=world.getServer().computeOnServer(s->Places.locate(s.getPlayerList().getPlayers().getFirst(),"teiku"));
@@ -27,6 +29,7 @@ public final class NadyaNavigationSmoke implements FabricClientGameTest {
             }
             require(site!=null,"No natural nearby Teiku generated for seed "+seed+" after bounded 70s search");
             BlockPos target=site;
+            System.out.println("NADYA_NATURAL_TEIKU_SITE seed="+seed+" target="+target+" observedWaitSeconds="+n);
             var spawn=world.getServer().computeOnServer(s->s.overworld().getSharedSpawnPos());
             int ring=Math.max(Math.abs((site.getX()>>4)-(spawn.getX()>>4)),Math.abs((site.getZ()>>4)-(spawn.getZ()>>4)));
             require(ring>=1&&ring<=7&&Math.hypot(site.getX()-spawn.getX(),site.getZ()-spawn.getZ())>=20,"Generated nearby Teiku position outside allowed rings");
