@@ -15,6 +15,27 @@ public final class NadyaIndependentChecks {
         t.assertTrue(ok,Component.literal(message));
     }
 
+    /** The vanilla mock hardcodes creative/non-spectator, so mode-sensitive tests use a
+     * genuine connected ServerPlayer in this disposable GameTest world instead. */
+    private static net.minecraft.server.level.ServerPlayer modePlayer(GameTestHelper t, GameType type) {
+        var level=t.getLevel();var server=level.getServer();
+        var uuid=java.util.UUID.randomUUID();
+        var profile=new com.mojang.authlib.GameProfile(uuid,"NadyaQA_"+uuid.toString().substring(0,8));
+        var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(profile,false);
+        var p=new net.minecraft.server.level.ServerPlayer(server,level,profile,cookie.clientInformation());
+        var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
+        new io.netty.channel.embedded.EmbeddedChannel(connection);
+        server.getPlayerList().placeNewPlayer(connection,p,cookie);
+        p.getInventory().clearContent();
+        setMode(t,p,type);
+        return p;
+    }
+    private static void setMode(GameTestHelper t,net.minecraft.server.level.ServerPlayer p,GameType type) {
+        p.setGameMode(type);
+        verify(t,p.gameMode.getGameModeForPlayer()==type&&p.isCreative()==(type==GameType.CREATIVE)&&p.isSpectator()==(type==GameType.SPECTATOR),
+            "Fixture has real game mode: "+type);
+    }
+
     @GameTest public void pizzasConsumeEightActualBlockInteractions(GameTestHelper t) {
         var p=t.makeMockPlayer(GameType.SURVIVAL);
         var pos=new BlockPos(2,2,2);
@@ -214,8 +235,7 @@ public final class NadyaIndependentChecks {
     }
 
     @GameTest public void ownBlockEffectsDoNotGriefAndRestoreConsumesMaterial(GameTestHelper t) {
-        var p=t.makeMockServerPlayerInLevel();var q=t.makeMockServerPlayerInLevel();
-        p.setGameMode(GameType.SURVIVAL);
+        var p=modePlayer(t,GameType.SURVIVAL);var q=t.makeMockServerPlayerInLevel();
         var pos=t.absolutePos(new BlockPos(2,2,2));
         var state=Blocks.STONE.defaultBlockState();
         t.setBlock(2,2,2,Blocks.STONE);
@@ -256,7 +276,7 @@ public final class NadyaIndependentChecks {
 
 
     @GameTest public void posePayloadRejectsInvalidChoiceAndStaleState(GameTestHelper t) {
-        var p=t.makeMockServerPlayerInLevel();
+        var p=modePlayer(t,GameType.SURVIVAL);
         verify(t,!PlayerPose.validChoice(-2)&&!PlayerPose.validChoice(3)&&!PlayerPose.validChoice(Integer.MAX_VALUE),
             "Untrusted packet cannot specify undefined pose IDs");
         verify(t,!PlayerPose.request(p,3)&&!PlayerPose.posing(p),"Invalid pose doesn't create server state");
@@ -265,7 +285,7 @@ public final class NadyaIndependentChecks {
         verify(t,PlayerPose.request(p,-1)&&!PlayerPose.posing(p),"Explicit stop clears active action");
         verify(t,PlayerPose.request(p,0)&&PlayerPose.posing(p),"Player can start again after stop");
         PlayerPose.request(p,-1);
-        p.setGameMode(GameType.SPECTATOR);
+        setMode(t,p,GameType.SPECTATOR);
         verify(t,!PlayerPose.request(p,0)&&!PlayerPose.posing(p),"Spectator cannot start pose");
         t.succeed();
     }
@@ -370,7 +390,7 @@ public final class NadyaIndependentChecks {
     }
 
     @GameTest public void actualShopClickRejectsStaleMenuAndUnauthorizedTransactions(GameTestHelper t) {
-        var p=t.makeMockServerPlayerInLevel();p.setGameMode(GameType.SURVIVAL);
+        var p=modePlayer(t,GameType.SURVIVAL);
         var seller=t.spawn(net.minecraft.world.entity.EntityType.VILLAGER,new BlockPos(2,2,2));
         seller.addTag("nadya_npc_0");
         p.setPos(seller.getX(),seller.getY(),seller.getZ());
@@ -402,7 +422,8 @@ public final class NadyaIndependentChecks {
         int cash=Core.balance(p);
         shop.clicked(0,0,pickup,p);
         verify(t,Core.balance(p)==cash&&p.getInventory().countItem(matcha)==1,"Distant client can't buy despite funds");
-        p.setPos(seller.getX(),seller.getY(),seller.getZ());p.setGameMode(GameType.SPECTATOR);
+        p.setPos(seller.getX(),seller.getY(),seller.getZ());setMode(t,p,GameType.SPECTATOR);
+        verify(t,!shop.stillValid(p),"Spectator explicitly invalidates vendor session");
         shop.clicked(0,0,pickup,p);
         verify(t,Core.balance(p)==cash&&p.getInventory().countItem(matcha)==1,"Spectator cannot transact");
         p.containerMenu=previous;
