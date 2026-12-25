@@ -66,7 +66,11 @@ public final class NadyaModClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler,mc)->reset(mc));
         HudRenderCallback.EVENT.register((g,t)->hud(g));
     }
+    private static boolean inspectTestHeadwear;
+    /** Screenshot-only inspection of headwear through the existing blur postprocess. Never active in normal play. */
+    public static void inspectTestHeadwear(boolean enabled){if(System.getProperty("fabric.client.gametest")!=null)inspectTestHeadwear=enabled;}
     public static boolean blur(){
+        if(inspectTestHeadwear)return false;
         var mc=Minecraft.getInstance();
         return mc.player!=null&&mc.level!=null&&!mc.player.isSpectator()&&mc.player.isAlive()
             &&!mc.player.getItemBySlot(EquipmentSlot.HEAD).is(Core.item("glasses"));
@@ -100,22 +104,20 @@ public final class NadyaModClient implements ClientModInitializer {
             ||e.getType()==EntityType.WITHER||e.getType()==EntityType.ENDER_DRAGON;
     }
     private static void reset(Minecraft mc){
-        connection=mc.getConnection();world=mc.level;bosses.clear();poses.clear();soundTestCalls.clear();
+        connection=mc.getConnection();world=mc.level;bosses.clear();poses.clear();soundTestCalls.clear();inspectTestHeadwear=false;
         gaze=flash=color=0;stare=-1;gazePosition=null;
     }
     private void tick(Minecraft mc){
         var p=mc.player;
         if(connection!=mc.getConnection()||world!=mc.level)reset(mc);
-        if(p==null||mc.level==null||mc.isPaused())return;
+        StandControlsClient.tickInput(mc);
+        if(p==null||mc.level==null||mc.isPaused()){while(keys[4].consumeClick()){}return;}
         clock++;
         if(flash>0)flash--;
         poses.entrySet().removeIf(e->e.getValue().expires()<=clock);
         if(mc.screen==null&&p.isAlive()){
-            for(int i=0;i<5;i++)while(keys[i].consumeClick()){
-                if(i<4)StandControlsClient.press(i);
-                else if(ClientPlayNetworking.canSend(PlayerPose.Request.TYPE))mc.setScreen(new PoseWheel());
-            }
-        }
+            while(keys[4].consumeClick())if(ClientPlayNetworking.canSend(PlayerPose.Request.TYPE))mc.setScreen(new PoseWheel());
+        }else while(keys[4].consumeClick()){}
         int id=mc.screen==null&&mc.hitResult instanceof EntityHitResult h&&h.getEntity() instanceof Player other
             &&other!=p?other.getId():-1;
         var here=p.position();

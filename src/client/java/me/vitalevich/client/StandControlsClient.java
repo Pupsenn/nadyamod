@@ -1,6 +1,8 @@
 package me.vitalevich.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import me.vitalevich.StandGuide;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import me.vitalevich.Stands;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -15,6 +17,7 @@ public final class StandControlsClient {
     private StandControlsClient(){}
     private static Stands.Status status;
     private static KeyMapping[] keys;
+    private static final StandKeyEdges edges=new StandKeyEdges();
     private static Object connection,world;
     private static int clock,received;
     public static void init(KeyMapping[] registered){
@@ -28,8 +31,37 @@ public final class StandControlsClient {
         ClientTickEvents.END_CLIENT_TICK.register(mc->{if(world!=mc.level||connection!=mc.getConnection())reset(mc);if(mc.level!=null&&!mc.isPaused())clock++;});
         ClientPlayConnectionEvents.DISCONNECT.register((handler,mc)->reset(mc));
     }
-    private static void reset(Minecraft mc){status=null;clock=received=0;world=mc.level;connection=mc.getConnection();}
+    private static void reset(Minecraft mc){status=null;clock=received=0;world=mc.level;connection=mc.getConnection();edges.clear();}
     public static Stands.Status localStatus(){return clock-received<=60?status:null;}
+    private static boolean eligible(Minecraft mc){return keys!=null&&mc.player!=null&&mc.level!=null&&mc.getConnection()!=null&&mc.screen==null&&mc.player.isAlive()&&!mc.player.isSpectator()&&!mc.isPaused();}
+    private static int match(InputConstants.Key input){
+        int matched=-1;
+        if(keys==null)return matched;
+        for(int i=0;i<4;i++){
+            var bound=keys[i].isUnbound()?null:KeyBindingHelper.getBoundKeyOf(keys[i]);edges.bind(i,bound);
+            if(matched<0&&bound!=null&&bound.equals(input))matched=i;
+        }
+        return matched;
+    }
+    public static void onVanillaSet(InputConstants.Key input,boolean pressed){
+        if(keys==null)return;Minecraft mc=Minecraft.getInstance();if(mc==null)return;if(world!=mc.level||connection!=mc.getConnection())reset(mc);
+        if(!eligible(mc)){edges.clear();return;}edges.set(match(input),pressed);
+    }
+    public static void onVanillaClick(InputConstants.Key input){
+        if(keys==null)return;Minecraft mc=Minecraft.getInstance();if(mc==null)return;if(!eligible(mc)||world!=mc.level||connection!=mc.getConnection()){edges.clear();return;}
+        edges.click(match(input));
+    }
+    public static void clearKeyEdges(){edges.clear();}
+    static KeyMapping mapping(int action){return keys[action];}
+    public static void tickInput(Minecraft mc){
+        if(keys==null)return;
+        if(world!=mc.level||connection!=mc.getConnection())reset(mc);
+        // Drain vanilla's counters even when another control shares the binding.
+        // Only our observed physical edges may send a stand packet, never both paths.
+        for(int i=0;i<4;i++){var bound=keys[i].isUnbound()?null:KeyBindingHelper.getBoundKeyOf(keys[i]);edges.bind(i,bound);while(keys[i].consumeClick()){} }
+        if(!eligible(mc)){edges.clear();return;}
+        int actions=edges.drain();for(int i=0;i<4;i++)if((actions&(1<<i))!=0)press(i);
+    }
     public static void press(int action){
         if(StandGuide.actionName(action)==null)return;Minecraft mc=Minecraft.getInstance();if(mc.player==null||mc.getConnection()==null)return;
         if(ClientPlayNetworking.canSend(Stands.Input.TYPE))ClientPlayNetworking.send(new Stands.Input(action));

@@ -1,5 +1,8 @@
 package me.vitalevich.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.KeyMapping;
 import me.vitalevich.Core;
 import me.vitalevich.StandGuide;
 import me.vitalevich.Stands;
@@ -47,6 +50,15 @@ public final class NadyaStandControlSmoke implements FabricClientGameTest {
             ctx.getInput().pressKey(GLFW.GLFW_KEY_R);await(ctx,1,0,StandGuide.SUMMON,1);
             require(!world.getServer().computeOnServer(server->server.getPlayerList().getPlayers().getFirst().getTags().contains("stand_active")),"R dismissed authoritative stand");
             ctx.takeScreenshot("nadya-stand-dismissed-hud");
+            // Rebind using the same API as the controls screen. The obsolete physical
+            // key must not issue INFO; the new physical key must receive a server ack.
+            var oldBinding=ctx.computeOnClient(mc->KeyBindingHelper.getBoundKeyOf(StandControlsClient.mapping(StandGuide.INFO)));
+            try{
+                ctx.runOnClient(mc->{StandControlsClient.mapping(StandGuide.INFO).setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_V));KeyMapping.resetMapping();});
+                ctx.getInput().pressKey(GLFW.GLFW_KEY_C);ctx.waitTicks(5);
+                require(ctx.computeOnClient(mc->StandControlsClient.localStatus().lastAction())==StandGuide.SUMMON,"Old C no longer dispatches remapped INFO");
+                ctx.getInput().pressKey(GLFW.GLFW_KEY_V);await(ctx,1,0,StandGuide.INFO,1);
+            }finally{ctx.runOnClient(mc->{StandControlsClient.mapping(StandGuide.INFO).setKey(oldBinding);KeyMapping.resetMapping();});}
         }
         System.out.println("NADYA_STAND_CONTROL_SMOKE_PASSED: real survival keys Z/C/R/X/Z/R, C2S acknowledgements and server invisibility/cooldown");
     }

@@ -88,12 +88,23 @@ public final class Economy {
         return new Account();
     }
 
+    static int honorarium(String authenticatedName){
+        return "dina_what".equalsIgnoreCase(authenticatedName)||(!nick.isBlank()&&nick.equals(authenticatedName))?500:5;
+    }
+    private static final String PAID_BOOK="nadya_honorarium_paid";
     public static void signed(ServerPlayer p,int slot){
-        var b=p.getInventory().getItem(slot).get(DataComponents.WRITTEN_BOOK_CONTENT);
-        if(b==null)return;
+        if(slot<0||slot>=p.getInventory().getContainerSize())return;
+        var stack=p.getInventory().getItem(slot);
+        var b=stack.get(DataComponents.WRITTEN_BOOK_CONTENT);
+        String authenticatedName=p.getGameProfile().getName();
+        if(!stack.is(net.minecraft.world.item.Items.WRITTEN_BOOK)||b==null||b.generation()!=0||!authenticatedName.equals(b.author())
+            ||stack.getOrDefault(DataComponents.CUSTOM_DATA,net.minecraft.world.item.component.CustomData.EMPTY).copyTag().getBooleanOr(PAID_BOOK,false))return;
+        // Vanilla's signBook hook writes a newly signed server-authored book; stamp once before payment.
+        net.minecraft.world.item.component.CustomData.update(DataComponents.CUSTOM_DATA,stack,t->t.putBoolean(PAID_BOOK,true));
+        p.getInventory().setChanged();
         Account a=get(p);
         a.cap(balance(p));
-        a.fee=!nick.isBlank()&&nick.equals(p.getGameProfile().getName())?500:5;
+        a.fee=honorarium(authenticatedName);
         a.signedAt=System.currentTimeMillis();
         a.royalties+=a.fee;
         a.recentFeeRemaining=a.fee;

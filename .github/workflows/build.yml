@@ -42,7 +42,8 @@ jobs:
           test -n "$jar"
           python3 qa/validate_nadya_jar.py --strict-assets --canonical qa/advancement_contract.json "$jar"
           python3 qa/validate_art_overlay.py "$jar"
-          python3 qa/validate_audio_overlay.py "$jar"
+          command -v ffmpeg || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
+          python3 qa/validate_audio_overlay.py "$jar" --decode
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:

@@ -91,15 +91,21 @@ public final class Pets {
             BlockPos horizontal=p.blockPosition().offset(dx,0,dz);
             if(level.getChunkSource().getChunkNow(horizontal.getX()>>4,horizontal.getZ()>>4)==null)continue;
             BlockPos feet=new BlockPos(horizontal.getX(),level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,horizontal.getX(),horizontal.getZ()),horizontal.getZ());
-            if(!villagePuffCandidate(level,feet))continue;
-            Puff puff=PUFF.create(level,EntitySpawnReason.NATURAL);
-            if(puff==null)return;
-            puff.snapTo(feet,random.nextFloat()*360,0);
-            if(!level.noCollision(puff))continue;
-            puff.finalizeSpawn(level,level.getCurrentDifficultyAt(feet),EntitySpawnReason.NATURAL,null);
-            level.addFreshEntity(puff);
-            return;
+            if(tryVillagePuff(level,feet))return;
         }
+    }
+
+    /** Same native spawn pathway used by the bounded periodic village attempt. */
+    static boolean tryVillagePuff(ServerLevel level,BlockPos feet){
+        if(!villagePuffCandidate(level,feet))return false;
+        var center=Vec3.atBottomCenterOf(feet);
+        if(level.getEntitiesOfClass(Puff.class,new net.minecraft.world.phys.AABB(center,center).inflate(48),c->c.isAlive()&&!c.isTame()).size()>=2)return false;
+        Puff puff=PUFF.create(level,EntitySpawnReason.NATURAL);
+        if(puff==null)return false;
+        puff.snapTo(feet,level.getRandom().nextFloat()*360,0);
+        if(!level.noCollision(puff))return false;
+        puff.finalizeSpawn(level,level.getCurrentDifficultyAt(feet),EntitySpawnReason.NATURAL,null);
+        return level.addFreshEntity(puff);
     }
 
     public static final class Elisey extends Cow {

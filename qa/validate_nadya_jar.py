@@ -96,7 +96,7 @@ def run(path,strict,canonical=None):
         for key,scale in [('glasses',0.78),('mask',0.82)]:
             model=data.get(f'assets/{NS}/models/item/{key}.json',{})
             head=model.get('display',{}).get('head',{})
-            check(head.get('rotation')==[0,180,0] and head.get('translation')==[0,0,7.6] and head.get('scale')==[scale]*3,f'{key}: worn face transform')
+            check(head.get('rotation')==[0,0,0] and head.get('translation')==[0,0,-7.6] and head.get('scale')==[scale]*3,f'{key}: worn face transform')
             check(model.get('parent')=='minecraft:item/generated' and model.get('textures',{}).get('layer0')==f'nadyamod:item/{key}',f'{key}: preserve held icon and texture')
         sounds=data.get(f'assets/{NS}/sounds.json',{})
         check(bool(sounds),'sound registry present')

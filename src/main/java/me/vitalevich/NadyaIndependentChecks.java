@@ -18,9 +18,12 @@ public final class NadyaIndependentChecks {
     /** The vanilla mock hardcodes creative/non-spectator, so mode-sensitive tests use a
      * genuine connected ServerPlayer in this disposable GameTest world instead. */
     private static net.minecraft.server.level.ServerPlayer modePlayer(GameTestHelper t, GameType type) {
+        return modePlayer(t,type,"NadyaQA_"+java.util.UUID.randomUUID().toString().substring(0,8));
+    }
+    private static net.minecraft.server.level.ServerPlayer modePlayer(GameTestHelper t, GameType type,String name) {
         var level=t.getLevel();var server=level.getServer();
         var uuid=java.util.UUID.randomUUID();
-        var profile=new com.mojang.authlib.GameProfile(uuid,"NadyaQA_"+uuid.toString().substring(0,8));
+        var profile=new com.mojang.authlib.GameProfile(uuid,name);
         var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(profile,false);
         var p=new net.minecraft.server.level.ServerPlayer(server,level,profile,cookie.clientInformation());
         var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
@@ -790,5 +793,53 @@ public final class NadyaIndependentChecks {
         st.automaticStand(p);
         verify(t,zombie.getHealth()<hp&&cow.getHealth()==safe&&Stands.remaining(p)>0,"Wonder of U damages real pursuer, leaves unrelated bystander untouched");
         t.succeed();
+    }
+
+    private static ItemStack signedBook(String author,int generation){
+        var book=new ItemStack(net.minecraft.world.item.Items.WRITTEN_BOOK);
+        book.set(net.minecraft.core.component.DataComponents.WRITTEN_BOOK_CONTENT,new net.minecraft.world.item.component.WrittenBookContent(
+            net.minecraft.server.network.Filterable.passThrough("QA book"),author,generation,java.util.List.of(net.minecraft.server.network.Filterable.<Component>passThrough(Component.literal("QA content"))),true));
+        return book;
+    }
+    @GameTest public void actualDinaHonorariumIsExactAndSignOnce(GameTestHelper t){
+        verify(t,Economy.honorarium("dina_what")==500&&Economy.honorarium("DINA_WHAT")==500&&Economy.honorarium("dina_what_extra")==5&&Economy.honorarium("xdina_what")==5,"Exact authenticated username, case insensitive, no substring");
+        var dina=modePlayer(t,GameType.SURVIVAL,"dina_what");var ordinary=modePlayer(t,GameType.SURVIVAL,"dina_what_copy");
+        dina.getInventory().setItem(0,signedBook("dina_what",0));
+        Economy.signed(dina,0);verify(t,Core.balance(dina)==500&&Economy.get(dina).books==1&&NadyaMod.done(dina,39),"Actual Dina signed book receives existing special 500 tier and achievement");
+        Economy.signed(dina,0);verify(t,Core.balance(dina)==500&&Economy.get(dina).books==1,"Same credited signed book cannot pay twice");
+        ordinary.getInventory().setItem(0,signedBook("dina_what",0));Economy.signed(ordinary,0);
+        verify(t,Core.balance(ordinary)==0&&!NadyaMod.done(ordinary,39),"Spoofed author cannot grant special payment");
+        ordinary.getInventory().setItem(0,signedBook(ordinary.getGameProfile().getName(),0));Economy.signed(ordinary,0);
+        verify(t,Core.balance(ordinary)==5&&Economy.get(ordinary).books==1&&!NadyaMod.done(ordinary,39),"Ordinary signed book remains base five money");
+        var paid=dina.getInventory().getItem(0).copy();ordinary.getInventory().setItem(0,paid);Economy.signed(ordinary,0);
+        verify(t,Core.balance(ordinary)==5,"Transferred credited book cannot pay again");
+        dina.getInventory().setItem(0,signedBook("dina_what",1));Economy.signed(dina,0);
+        verify(t,Core.balance(dina)==500,"Existing copied book generation cannot pay as newly signed");
+        dina.getInventory().setItem(0,signedBook("dina_what",0));Economy.signed(dina,0);
+        verify(t,Core.balance(dina)==1000&&Economy.get(dina).books==2,"Separate valid signature still earns full fee, no artificial limit");
+        t.succeed();
+    }
+
+    @GameTest public void actualVillageCompanionUsesOccupiedPoiAndNativeSpawn(GameTestHelper t){
+        var l=t.getLevel();var poi=l.getPoiManager();
+        var home=l.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.POINT_OF_INTEREST_TYPE).getOrThrow(net.minecraft.world.entity.ai.village.poi.PoiTypes.HOME);
+        var poiPos=t.absolutePos(new BlockPos(1,2,1));var feet=t.absolutePos(new BlockPos(3,2,3));
+        // Native occupied HOME point, not a fake biome flag; POI distance tracker updates in real ticks.
+        var bed=Blocks.RED_BED.defaultBlockState().setValue(net.minecraft.world.level.block.BedBlock.FACING,net.minecraft.core.Direction.NORTH);
+        l.setBlock(poiPos,bed.setValue(net.minecraft.world.level.block.BedBlock.PART,net.minecraft.world.level.block.state.properties.BedPart.HEAD),2);
+        l.setBlock(poiPos.south(),bed.setValue(net.minecraft.world.level.block.BedBlock.PART,net.minecraft.world.level.block.state.properties.BedPart.FOOT),2);
+        poi.add(poiPos,home);
+        verify(t,poi.take(h->h.is(net.minecraft.world.entity.ai.village.poi.PoiTypes.HOME),(h,pos)->pos.equals(poiPos),poiPos,0).orElseThrow().equals(poiPos),"Real occupied HOME point reserved");
+        t.setBlock(3,1,3,Blocks.GRASS_BLOCK);t.setBlock(3,2,3,Blocks.AIR);t.setBlock(3,3,3,Blocks.AIR);
+        t.runAfterDelay(8,()->{
+            try{
+                verify(t,l.isVillage(feet)&&Pets.villagePuffCandidate(l,feet),"Native village distance tracker and safe loaded candidate");
+                verify(t,Pets.tryVillagePuff(l,feet),"Actual village spawner creates a native Chiikawa");
+                var spawned=l.getEntitiesOfClass(Pets.Puff.class,new net.minecraft.world.phys.AABB(feet).inflate(2),p->p.isAlive()&&!p.isTame());
+                verify(t,spawned.size()==1,"One real new untamed village companion");
+                for(var pet:spawned)pet.discard();
+            }finally{poi.release(poiPos);poi.remove(poiPos);}
+            t.succeed();
+        });
     }
 }

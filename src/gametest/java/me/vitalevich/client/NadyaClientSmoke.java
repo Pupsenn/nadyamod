@@ -75,11 +75,12 @@ public final class NadyaClientSmoke implements FabricClientGameTest {
     private static void equippedFace(TestSingleplayerContext world,ClientGameTestContext ctx,String key){
         world.getServer().runOnServer(s->{var p=s.getPlayerList().getPlayers().getFirst();p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Core.item(key)));p.inventoryMenu.broadcastChanges();});
         ctx.waitFor(mc->mc.player.getItemBySlot(EquipmentSlot.HEAD).is(Core.item(key)),200);
-        ctx.runOnClient(mc->{mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);mc.options.hideGui=true;mc.player.setYRot(0);mc.player.setXRot(0);});
+        require(ctx.computeOnClient(mc->NadyaModClient.blur())==key.equals("mask"),"Normal glasses/mask blur behavior preserved before screenshot-only inspection");
+        ctx.runOnClient(mc->{NadyaModClient.inspectTestHeadwear(true);mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);mc.options.hideGui=true;mc.player.setYRot(0);mc.player.setXRot(0);});
         ctx.waitTicks(8);evidence(ctx,"nadya-face-"+key+"-front");
         ctx.runOnClient(mc->mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK));
         ctx.waitTicks(5);evidence(ctx,"nadya-face-"+key+"-back");
-        ctx.runOnClient(mc->{mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);mc.options.hideGui=false;});
+        ctx.runOnClient(mc->{NadyaModClient.inspectTestHeadwear(false);mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);mc.options.hideGui=false;});
     }
     @Override public void runTest(ClientGameTestContext ctx){
         try(TestSingleplayerContext world=ctx.worldBuilder().setUseConsistentSettings(true).create()){
@@ -163,9 +164,17 @@ public final class NadyaClientSmoke implements FabricClientGameTest {
             ctx.waitFor(mc->Embroidery.grid(mc.player.getMainHandItem())[2]==3,200);
             evidence(ctx,"nadya-client-embroidery");
             ctx.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);ctx.waitForScreen(null);
+            ctx.getInput().pressKey(GLFW.GLFW_KEY_R);ctx.waitFor(mc->StandControlsClient.localStatus()!=null&&StandControlsClient.localStatus().active()==0,200);ctx.waitTicks(35);
             equippedFace(world,ctx,"glasses");equippedFace(world,ctx,"mask");equippedFace(world,ctx,"glasses");
             ctx.runOnClient(mc->{var sm=mc.getSoundManager();for(String key:java.util.List.of("judas","bad_romance","say_so","red","blood","night","dream","giraffes"))require(sm.getSoundEvent(Core.id("music_disc."+key))!=null,"Loaded record sound event "+key);
                 for(String key:java.util.List.of("to_be_continued","mge.golem_hurt","mge.golem_attack","mge.golem_death"))require(sm.getSoundEvent(Core.id(key))!=null,"Loaded supplied effect "+key);});
+            // Real client signing packet from a writable book: existing vanilla signing hook pays base fee once.
+            int cashBefore=world.getServer().computeOnServer(s->Core.balance(s.getPlayerList().getPlayers().getFirst()));
+            world.getServer().runOnServer(s->{var p=s.getPlayerList().getPlayers().getFirst();p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK));p.inventoryMenu.broadcastChanges();});
+            ctx.waitFor(mc->mc.player.getMainHandItem().is(net.minecraft.world.item.Items.WRITABLE_BOOK),200);
+            ctx.runOnClient(mc->mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundEditBookPacket(mc.player.getInventory().getSelectedSlot(),java.util.List.of("QA text"),java.util.Optional.of("QA signature"))));
+            ctx.waitFor(mc->mc.player.getMainHandItem().is(net.minecraft.world.item.Items.WRITTEN_BOOK),200);
+            require(world.getServer().computeOnServer(s->Core.balance(s.getPlayerList().getPlayers().getFirst()))==cashBefore+5,"Actual vanilla signing packet paid ordinary five-money honorarium once");
             int prior=ctx.computeOnClient(mc->NadyaModClient.testSoundCalls("to_be_continued"));
             world.getServer().runCommand("kill @a");ctx.waitForScreen(net.minecraft.client.gui.screens.DeathScreen.class);
             ctx.waitFor(mc->NadyaModClient.testSoundCalls("to_be_continued")==prior+1,200);

@@ -3,7 +3,7 @@
 	"package": "me.vitalevich.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"NadyaBlur", "NadyaSky", "NadyaDeath", "NadyaPose", "NadyaGeoDispatch", "NadyaShopScreen"
+		"NadyaBlur", "NadyaSky", "NadyaDeath", "NadyaPose", "NadyaGeoDispatch", "NadyaShopScreen", "NadyaStandKeys"
 	],
 	"injectors": {
 		"defaultRequire": 1
