@@ -1,0 +1,76 @@
+import groovy.json.JsonOutput
+
+def generatedDir = layout.buildDirectory.dir('generated/nadya')
+sourceSets.main.resources.srcDir generatedDir
+def content = tasks.register('generateNadya') {
+    def titles = file('achievements.txt')
+    def artistItems = file('src/main/resources/assets/nadyamod/textures/item')
+    inputs.file titles
+    inputs.files fileTree(artistItems)
+    outputs.dir generatedDir
+    doLast {
+        def root = generatedDir.get().asFile
+        def json = { String path, data ->
+            def dst = new File(root,path+'.json')
+            dst.parentFile.mkdirs()
+            dst.setText(JsonOutput.prettyPrint(JsonOutput.toJson(data)), 'UTF-8')
+        }
+        def a='assets/nadyamod/', d='data/nadyamod/'
+        def lang=['entity.nadyamod.elisey':'Елисей Фембойчик','entity.nadyamod.puff':'Пушок','key.nadyamod.summon':'Призвать стенд','key.nadyamod.use':'Способность','key.nadyamod.extra':'Вторая способность','key.nadyamod.info':'Информация','key.nadyamod.pose':'Поза']
+        def add = { key,title,fallback ->
+            lang["item.nadyamod.$key".toString()]=title
+            def ready = new File(artistItems,key+'.png').isFile()
+            if(ready)json(a+'models/item/'+key,[parent:'minecraft:item/generated',textures:[layer0:'nadyamod:item/'+key]])
+            json(a+'items/'+key,[model:[type:'minecraft:model',model:ready?'nadyamod:item/'+key:'minecraft:item/'+fallback]])
+        }
+        [
+          money:['Деньги','emerald'],phone:['Телефон','clock_00'],glasses:['Очки','spyglass'],
+          needle:['Иголка','iron_nugget'],hoop:['Пяльцы','lead'],canvas:['Канва','paper'],
+          embroidery:['Вышивание','bundle'],tapestry:['Вышивка','painting'],photo:['Фотография','painting'],
+          femboy:['Фембойчик','painting'],arrow:['Стрела стенда','spectral_arrow'],disc:['Диск стенда','music_disc_13'],
+          mask:['Каменная маска','iron_helmet'],red_stone:['Красный камень Эйши','redstone'],ball:['Стальной шар','snowball'],
+          raspberry:['Малина','sweet_berries'],milk:['Бутылочка молока','milk_bucket'],kelp:['Настой ламинарии','honey_bottle'],
+          chocolate:['Несладкое какао','honey_bottle'],syrup:['Сладкое молоко','honey_bottle'],infusion:['Подозрительный настой','honey_bottle'],
+          matcha:['Матча с малиной','honey_bottle'],cocoa:['Какао','honey_bottle'],tea:['Чай Аббаккио','honey_bottle'],bubble_tea:['Бабл-ти','honey_bottle']
+        ].each{k,v->add(k,v[0],v[1])}
+        'white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black'.split(' ').eachWithIndex{c,i->
+            add('thread_'+i,'Нитки • '+c,c+'_dye')
+        }
+        ['Сырная','Пепперони','Ветчина и грибы','Четыре сыра','Додо','Мясная'].eachWithIndex{n,i->add('pizza_'+i,'Пицца • '+n,'pumpkin_pie')}
+        def sounds=[:]
+        [judas:'Lady Gaga — Judas',bad_romance:'Lady Gaga — Bad Romance',say_so:'Doja Cat — Say So',red:'Doja Cat — Paint The Town Red',
+         blood:'Кино — Группа крови',night:'Кино — Спокойная ночь',dream:'Багровый Фантомас — Сон купца',giraffes:'Багровый Фантомас — Электрические жирафы'].each{k,v->
+            add('record_'+k,v,'music_disc_cat')
+            sounds['music_disc.'+k]=[sounds:[[name:'nadyamod:records/'+k,stream:true]]]
+            json(d+'jukebox_song/'+k,[sound_event:[sound_id:'nadyamod:music_disc.'+k],description:[text:v],length_in_seconds:360,comparator_output:10])
+        }
+        json(a+'sounds',sounds)
+        lang['block.nadyamod.raspberry_bush']='Куст малины'
+        ['ru_ru','en_us'].each{json(a+'lang/'+it,lang)}
+        json(a+'blockstates/raspberry_bush',[variants:(0..3).collectEntries{[('age='+it):[model:'minecraft:block/sweet_berry_bush_stage'+it]]}])
+        json(d+'recipe/glasses',[type:'minecraft:crafting_shaped',pattern:['GIG'],key:[G:'minecraft:glass',I:'minecraft:iron_nugget'],result:[id:'nadyamod:glasses']])
+        def tabs=[1:'glasses',9:'matcha',23:'phone',33:'money',43:'needle',57:'canvas',68:'photo',78:'bubble_tea',99:'femboy',111:'pizza_0',118:'arrow',144:'mask',156:'record_red',170:'tea']
+        def secret=[8,21,22,31,32,38,39,41,42,55,56,66,74,76,77,95,96,110,116,117,148,152,154,155,165,166,167,168,170,172,173,174,175,179]
+        def challenge=[8,20,22,31,32,37,41,42,54,55,56,66,67,76,77,93,94,95,96,110,115,116,117,123,126,127,143,154,155,162,164,179,180]
+        def goal=[3,5,7,18,19,21,28,29,30,36,38,39,40,49,50,51,52,53,62,63,64,65,72,73,74,86,88,89,90,91,92,104,106,107,109,113,119,120,121,122,124,125,148,149,150,152,153,158,159,160,161,163,165,166,167,168]
+        def index=0,tab=1,rows=[:]
+        titles.readLines('UTF-8').each{line->
+            def n=line.takeWhile{it!=' '}.toInteger()
+            def (name,desc)=line.substring(line.indexOf(' ')+1).split('\\|')
+            if(tabs.containsKey(n)){tab=n;index=0;rows=[:]}
+            def frame=challenge.contains(n)||n>=170?'challenge':goal.contains(n)||n in 128..142?'goal':'task'
+            def obj=[display:[icon:[id:'nadyamod:'+tabs[tab]],title:[text:name],description:[text:desc],frame:frame,hidden:secret.contains(n)],criteria:[done:[trigger:'minecraft:impossible']]]
+            if(n==1)obj.display.background='minecraft:gui/advancements/backgrounds/stone'
+            else {
+                def row=index%4
+                obj.parent='nadyamod:a'+(index==0?1:rows.getOrDefault(row,tab))
+                rows[row]=n
+            }
+            index++
+            json(d+'advancement/a'+n,obj)
+        }
+    }
+}
+processResources.dependsOn content
+tasks.named('sourcesJar') { dependsOn content }
+

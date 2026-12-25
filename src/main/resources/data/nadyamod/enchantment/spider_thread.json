@@ -1,0 +1,20 @@
+{
+  "description": {
+    "text": "Паутинка"
+  },
+  "min_cost": {
+    "base": 1,
+    "per_level_above_first": 0
+  },
+  "slots": [
+    "feet"
+  ],
+  "anvil_cost": 1,
+  "supported_items": "#minecraft:enchantable/foot_armor",
+  "max_level": 1,
+  "weight": 1,
+  "max_cost": {
+    "base": 1,
+    "per_level_above_first": 0
+  }
+}

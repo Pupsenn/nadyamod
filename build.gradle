@@ -80,3 +80,15 @@ publishing {
 		// retrieving dependencies.
 	}
 }
+
+apply from: 'content.gradle'
+
+loom {
+    runs {
+        nadyaTest {
+            server()
+            vmArg "-Dfabric-api.gametest"
+            runDir "build/nadya-test"
+        }
+    }
+}

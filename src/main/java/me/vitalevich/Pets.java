@@ -1,0 +1,182 @@
+package me.vitalevich;
+
+import java.util.Map;
+import java.util.WeakHashMap;
+import net.fabricmc.fabric.api.biome.v1.*;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.*;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.animal.*;
+import net.minecraft.world.entity.animal.wolf.Wolf;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+
+public final class Pets {
+    public static final EntityType<Elisey> ELISEY = register("elisey", Elisey::new, .9f, 1.4f);
+    public static final EntityType<Puff> PUFF = register("puff", Puff::new, .6f, .7f);
+    private static final Map<ServerPlayer, Cat> sleepers = new WeakHashMap<>();
+    private static final Map<ServerPlayer, Long> cocoaUntil = new WeakHashMap<>();
+
+    private static <T extends Animal> EntityType<T> register(String id, EntityType.EntityFactory<T> factory,
+                                                              float width, float height) {
+        var key = ResourceKey.create(Registries.ENTITY_TYPE, Core.id(id));
+        return Registry.register(BuiltInRegistries.ENTITY_TYPE, key,
+            EntityType.Builder.of(factory, MobCategory.CREATURE).sized(width, height)
+                .noLootTable().clientTrackingRange(10).build(key));
+    }
+
+    public static void init() {
+        FabricDefaultAttributeRegistry.register(ELISEY, Cow.createAttributes());
+        FabricDefaultAttributeRegistry.register(PUFF, Cat.createAttributes());
+        SpawnPlacements.register(ELISEY, SpawnPlacementTypes.ON_GROUND,
+            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Animal::checkAnimalSpawnRules);
+        SpawnPlacements.register(PUFF, SpawnPlacementTypes.ON_GROUND,
+            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Animal::checkAnimalSpawnRules);
+        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(Biomes.PLAINS, Biomes.MEADOW),
+            MobCategory.CREATURE, ELISEY, 8, 1, 3);
+        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(Biomes.FOREST, Biomes.TAIGA, Biomes.MEADOW),
+            MobCategory.CREATURE, PUFF, 8, 2, 4);
+        ServerPlayerEvents.COPY_FROM.register((old, next, alive) -> {
+            for (String tag : old.getTags()) if (tag.startsWith("nadya.pet.")) next.addTag(tag);
+        });
+        ServerTickEvents.END_WORLD_TICK.register(level -> {
+            for (ServerPlayer p : level.players()) {
+                if (p.isSleeping()) sleep(p);
+                else release(p);
+                if (!p.isSpectator() && p.tickCount % 10 == 0) scan(p);
+            }
+        });
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
+            (handler, server) -> release(handler.player));
+    }
+
+    public static final class Elisey extends Cow {
+        public Elisey(EntityType<? extends Cow> type, Level level) { super(type, level); }
+        @Override public Component getTypeName() { return Component.literal("Елисей Фембойчик"); }
+        @Override public Cow getBreedOffspring(ServerLevel level, AgeableMob other) {
+            return ELISEY.create(level, EntitySpawnReason.BREEDING);
+        }
+        @Override protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            spawnAtLocation(level, Core.item("needle"));
+            spawnAtLocation(level, Core.item("femboy"));
+            if (source.getEntity() instanceof ServerPlayer p) Core.win(p, 106);
+        }
+    }
+
+    // Original forest companion. Uses vanilla fish, taming, following and sitting.
+    public static final class Puff extends Cat {
+        public Puff(EntityType<? extends Cat> type, Level level) { super(type, level); }
+        @Override public Component getTypeName() { return Component.literal("Пушок"); }
+        @Override protected void registerGoals() {
+            super.registerGoals();
+            targetSelector.removeAllGoals(goal -> true);
+        }
+        @Override public void tame(Player player) {
+            super.tame(player);
+            if (player instanceof ServerPlayer p) collect(p, 100);
+        }
+        @Override public Cat getBreedOffspring(ServerLevel level, AgeableMob other) {
+            Puff baby = PUFF.create(level, EntitySpawnReason.BREEDING);
+            if (baby != null && isTame()) {
+                baby.setOwnerReference(getOwnerReference());
+                baby.setTame(true, true);
+            }
+            return baby;
+        }
+    }
+
+    public static boolean grey(Cat cat) {
+        return !(cat instanceof Puff) && cat.getVariant().is(Core.id("grey_tabby"));
+    }
+
+    public static boolean samoyed(Wolf wolf) {
+        var variant = wolf.get(DataComponents.WOLF_VARIANT);
+        return variant != null && variant.is(Core.id("samoyed"));
+    }
+
+    private static void collect(ServerPlayer p, int number) {
+        if (!p.addTag("nadya.pet." + number)) return;
+        Core.win(p, number);
+        var tags = p.getTags();
+        if (tags.contains("nadya.pet.100") && tags.contains("nadya.pet.101")
+                && tags.contains("nadya.pet.102")) Core.win(p, 104);
+    }
+
+    private static void scan(ServerPlayer p) {
+        if (p.tickCount % 40 == 0 && !p.getTags().contains("nadya.pet.golem")) {
+            var built = p.getServer().getAdvancements().get(
+                net.minecraft.resources.ResourceLocation.withDefaultNamespace("adventure/summon_iron_golem"));
+            if (built != null && p.getAdvancements().getOrStartProgress(built).isDone()) {
+                Core.win(p, 109);
+                p.addTag("nadya.pet.golem");
+            }
+        }
+        for (Mob mob : p.level().getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(12),
+                m -> m.isAlive() && (m instanceof Elisey || m instanceof Puff ||
+                    m instanceof IronGolem || m instanceof Cat || m instanceof Wolf))) {
+            if (mob instanceof TamableAnimal pet && pet.isOwnedBy(p)) {
+                if (mob instanceof Puff) collect(p, 100);
+                else if (mob instanceof Wolf w && samoyed(w)) collect(p, 101);
+                else if (mob instanceof Cat c && grey(c)) collect(p, 102);
+            }
+            if (mob instanceof Puff && p.hasLineOfSight(mob)) Core.win(p, 99);
+            if (mob instanceof Elisey && p.hasLineOfSight(mob)) Core.win(p, 105);
+            if (mob instanceof IronGolem && p.hasLineOfSight(mob)) Core.win(p, 108);
+        }
+    }
+
+    public static void cocoa(ServerPlayer p, int durationTicks) {
+        cocoaUntil.put(p, p.level().getGameTime() + durationTicks);
+    }
+
+    private static void release(ServerPlayer p) {
+        Cat cat = sleepers.remove(p);
+        if (cat != null) cat.setLying(false);
+    }
+
+    private static void sleep(ServerPlayer p) {
+        Direction head = p.getBedOrientation();
+        Cat cat = sleepers.get(p);
+        if (head == null || !p.isAlive()) { release(p); return; }
+        if (cat != null && (!cat.isAlive() || cat.level() != p.level() ||
+                cat.isOrderedToSit() || !cat.isOwnedBy(p) || cat.distanceToSqr(p) > 16)) {
+            release(p);
+            cat = null;
+        }
+        Vec3 belly = p.position().add(-head.getStepX() * .52, .26, -head.getStepZ() * .52);
+        if (cat == null) {
+            if (p.tickCount % 5 != 0) return;
+            for (Cat candidate : p.level().getEntitiesOfClass(Cat.class, p.getBoundingBox().inflate(8),
+                    c -> !(c instanceof Puff) && c.isAlive() && c.isOwnedBy(p) && !c.isOrderedToSit()
+                        && !c.isPassenger() && !c.isLeashed() && c.hasLineOfSight(p))) {
+                if (cat == null || grey(candidate)) cat = candidate;
+            }
+            if (cat == null || !p.level().noCollision(cat, cat.getBoundingBox().move(belly.subtract(cat.position())))) return;
+            sleepers.put(p, cat);
+        }
+        cat.getNavigation().stop();
+        cat.setDeltaMovement(Vec3.ZERO);
+        cat.setPos(belly);
+        cat.setLying(true);
+        if (p.tickCount % 10 == 0) {
+            Core.win(p, 103);
+            if (grey(cat) && cocoaUntil.getOrDefault(p, 0L) > p.level().getGameTime()
+                    && !p.level().getEntitiesOfClass(Wolf.class, p.getBoundingBox().inflate(8),
+                        w -> w.isAlive() && w.isOwnedBy(p) && samoyed(w)).isEmpty()) Core.win(p, 110);
+        }
+    }
+}
+

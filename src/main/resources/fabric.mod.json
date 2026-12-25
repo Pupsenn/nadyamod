@@ -3,18 +3,19 @@
 	"id": "nadyamod",
 	"version": "${version}",
 	"name": "NadyaMod",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"description": "Тейку, Каралюнец, вышивание и необычные приключения.",
 	"authors": [
-		"Me!"
+		"Pupsenn"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"homepage": "https://github.com/Pupsenn/nadyamod",
+		"sources": "https://github.com/Pupsenn/nadyamod"
 	},
 	"license": "CC0-1.0",
 	"icon": "assets/nadyamod/icon.png",
 	"environment": "*",
 	"entrypoints": {
+		"fabric-gametest": ["me.vitalevich.NadyaChecks"],
 		"main": [
 			"me.vitalevich.NadyaMod"
 		],
@@ -31,7 +32,7 @@
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
-		"minecraft": "~1.21.8",
+		"minecraft": "1.21.8",
 		"java": ">=21",
 		"fabric-api": "*"
 	}

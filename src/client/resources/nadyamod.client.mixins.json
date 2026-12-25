@@ -3,7 +3,7 @@
 	"package": "me.vitalevich.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"ExampleClientMixin"
+		"NadyaBlur", "NadyaSky", "NadyaDeath", "NadyaSwing", "NadyaPose"
 	],
 	"injectors": {
 		"defaultRequire": 1
