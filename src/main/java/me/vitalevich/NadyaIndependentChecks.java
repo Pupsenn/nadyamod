@@ -582,6 +582,8 @@ public final class NadyaIndependentChecks {
 
     @GameTest public void teikuGuideIsOneTimeAndTracksRealSite(GameTestHelper t) {
         var p=t.makeMockServerPlayerInLevel(); var q=t.makeMockServerPlayerInLevel();
+        p.getInventory().clearContent();p.removeTag("nadya_teiku_compass_granted");
+        q.getInventory().clearContent();q.removeTag("nadya_teiku_compass_granted");
         var ordinary=new ItemStack(net.minecraft.world.item.Items.COMPASS);
         p.getInventory().setItem(1,ordinary);
         Places.grantGuide(p,null); Places.grantGuide(p,null);
@@ -596,9 +598,10 @@ public final class NadyaIndependentChecks {
         verify(t,tracker!=null&&tracker.target().orElseThrow().equals(net.minecraft.core.GlobalPos.of(net.minecraft.world.level.Level.OVERWORLD,target))&&!tracker.tracked(),"Guide binds exact real site without lodestone");
         verify(t,ordinary.get(net.minecraft.core.component.DataComponents.LODESTONE_TRACKER)==null&&!Places.isGuide(ordinary),"Ordinary compass untouched");
         net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.invoker().copyFromPlayer(p,q,false);
+        verify(t,q.getTags().contains("nadya_teiku_compass_granted"),"COPY_FROM actually restores grant tag");
         Places.grantGuide(q,target);
         verify(t,q.getInventory().countItem(net.minecraft.world.item.Items.COMPASS)==0,"Respawn without old inventory never regrants");
-        var other=t.makeMockServerPlayerInLevel();Places.grantGuide(other,target);
+        var other=t.makeMockServerPlayerInLevel();other.getInventory().clearContent();other.removeTag("nadya_teiku_compass_granted");Places.grantGuide(other,target);
         verify(t,other.getInventory().countItem(net.minecraft.world.item.Items.COMPASS)==1,"Separate player receives own guide");
         t.succeed();
     }
