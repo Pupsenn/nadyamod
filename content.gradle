@@ -24,7 +24,15 @@ def content = tasks.register('generateNadya') {
         def add = { key,title,fallback ->
             lang["item.nadyamod.$key".toString()]=title
             def ready = new File(artistItems,key+'.png').isFile()
-            if(ready)json(a+'models/item/'+key,[parent:'minecraft:item/generated',textures:[layer0:'nadyamod:item/'+key]])
+            if(ready){
+                def model=[parent:'minecraft:item/generated',textures:[layer0:'nadyamod:item/'+key]]
+                // Vanilla generated.head Y=13 balances an item on top of the head. These are face wear.
+                if(key in ['glasses','mask']){
+                    def scale=key=='glasses'?0.78:0.82
+                    model.display=[head:[rotation:[0,180,0],translation:[0,0,7.6],scale:[scale,scale,scale]]]
+                }
+                json(a+'models/item/'+key,model)
+            }
             json(a+'items/'+key,[model:[type:'minecraft:model',model:ready?'nadyamod:item/'+key:'minecraft:item/'+fallback]])
         }
         [
@@ -54,16 +62,27 @@ def content = tasks.register('generateNadya') {
             json(a+'blockstates/'+key,[variants:variants])
         }
         def sounds=[:]
+        // Actual Ogg Vorbis durations, rounded up to the nearest Minecraft tick.
+        def recordSeconds=[judas:250.3, bad_romance:307.65, say_so:235.7, red:296.0, blood:284.05, night:384.4, dream:226.85, giraffes:326.25]
         [judas:'Lady Gaga — Judas',bad_romance:'Lady Gaga — Bad Romance',say_so:'Doja Cat — Say So',red:'Doja Cat — Paint The Town Red',
          blood:'Кино — Группа крови',night:'Кино — Спокойная ночь',dream:'Багровый Фантомас — Сон купца',giraffes:'Багровый Фантомас — Электрические жирафы'].each{k,v->
             add('record_'+k,v,'music_disc_cat')
+            // Keep named resource slots if a development checkout lacks a supplied audio file.
             sounds['music_disc.'+k]=[sounds:[[name:'nadyamod:records/'+k,stream:true]]]
-            json(d+'jukebox_song/'+k,[sound_event:[sound_id:'nadyamod:music_disc.'+k],description:[text:v],length_in_seconds:360,comparator_output:10])
+            json(d+'jukebox_song/'+k,[sound_event:[sound_id:'nadyamod:music_disc.'+k],description:[text:v],length_in_seconds:recordSeconds[k],comparator_output:10])
         }
         ['embroidery.stitch','boss.ram','boss.stun','boss.wake','boss.chat_attack','player.vomit','stand.summon','stand.pose','mge.golem_hurt','mge.golem_attack','mge.golem_death','stand.joseph_react','economy.bet','economy.win','economy.loss','economy.error','pizza.bite'].each{event->
             String path=event.replace('.','/')
+            // All three existing MGE iron-golem events use the one supplied replacement clip, not three file copies.
+            if(event.startsWith('mge.golem_') && new File(artistSounds,'mge/golem.ogg').isFile()) path='mge/golem'
             if(new File(artistSounds,path+'.ogg').isFile())sounds[event]=[sounds:[[name:'nadyamod:'+path]]]
         }
+        if(new File(artistSounds,'player/to_be_continued.ogg').isFile())
+            sounds['to_be_continued']=[sounds:[[name:'nadyamod:player/to_be_continued']]]
+        // Replacing rather than appending avoids mixing vanilla hurrs with the user's ambient clips.
+        def villagerSounds=(1..3).findAll{new File(artistSounds,'villager/ambient_'+it+'.ogg').isFile()}.collect{[name:'nadyamod:villager/ambient_'+it]}
+        if(!villagerSounds.isEmpty())
+            json('assets/minecraft/sounds',['entity.villager.ambient':[replace:true,subtitle:'subtitles.entity.villager.ambient',sounds:villagerSounds]])
         json(a+'sounds',sounds)
         lang['block.nadyamod.raspberry_bush']='Куст малины'
         ['ru_ru','en_us'].each{json(a+'lang/'+it,lang)}

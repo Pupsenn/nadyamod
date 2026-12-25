@@ -45,6 +45,7 @@ public final class NadyaModClient implements ClientModInitializer {
         PetsClient.init();
         LiteratureClient.init(); for(int i=0;i<5;i++)
             keys[i]=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.nadyamod."+ops[i],codes[i],"NadyaMod"));
+        StandControlsClient.init(keys);
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientPlayNetworking.registerGlobalReceiver(PlayerPose.Visual.TYPE,(msg,ctx)->{
             if(ctx.client().level==null)return;
@@ -75,10 +76,13 @@ public final class NadyaModClient implements ClientModInitializer {
     public static boolean posing(int id){return pose(id)>=0;}
     /** Legacy client visual hook; accomplishments are now granted exclusively by the server. */
     public static void trigger(int n){}
+    private static final Map<String,Integer> soundTestCalls=new HashMap<>();
+    public static int testSoundCalls(String key){return soundTestCalls.getOrDefault(key,0);}
     public static void sound(String key,SoundEvent fallback){
         var sm=Minecraft.getInstance().getSoundManager();
         var id=Core.id(key);
         sm.play(SimpleSoundInstance.forUI(sm.getSoundEvent(id)==null?fallback:SoundEvent.createVariableRangeEvent(id),1f));
+        if(System.getProperty("fabric.client.gametest")!=null)soundTestCalls.merge(key,1,Integer::sum);
     }
     private static void voice(int n){
         String[] captions={"OH MY GOD!","HOLY!","OH NO!","NICE!"};
@@ -96,7 +100,7 @@ public final class NadyaModClient implements ClientModInitializer {
             ||e.getType()==EntityType.WITHER||e.getType()==EntityType.ENDER_DRAGON;
     }
     private static void reset(Minecraft mc){
-        connection=mc.getConnection();world=mc.level;bosses.clear();poses.clear();
+        connection=mc.getConnection();world=mc.level;bosses.clear();poses.clear();soundTestCalls.clear();
         gaze=flash=color=0;stare=-1;gazePosition=null;
     }
     private void tick(Minecraft mc){
@@ -108,7 +112,7 @@ public final class NadyaModClient implements ClientModInitializer {
         poses.entrySet().removeIf(e->e.getValue().expires()<=clock);
         if(mc.screen==null&&p.isAlive()){
             for(int i=0;i<5;i++)while(keys[i].consumeClick()){
-                if(i<4)p.connection.sendCommand("stand "+ops[i]);
+                if(i<4)StandControlsClient.press(i);
                 else if(ClientPlayNetworking.canSend(PlayerPose.Request.TYPE))mc.setScreen(new PoseWheel());
             }
         }
@@ -149,16 +153,7 @@ public final class NadyaModClient implements ClientModInitializer {
             }
             if(stress>0)g.drawString(mc.font,"Кортизол "+stress,x,y-10,0xffffcee9);
         }
-        var stand=GeoRuntime.localVisual(p.getId());
-        if(stand!=null){
-            String name=GeoRuntime.displayName(stand.standId());
-            int seconds=VisualState.secondsLeft(stand.cooldown(),stand.received(),GeoRuntime.clock());
-            String text=name+" • "+(seconds==0?"Готов":"Перезарядка: "+seconds+" с");
-            int sw=mc.font.width(text);
-            int sx=Math.max(2,w/2-sw/2),sy=Math.max(2,h-86);
-            g.fill(sx-3,sy-2,sx+sw+3,sy+10,0xc0221732);
-            g.drawString(mc.font,text,sx,sy,0xffe6c6ff);
-        }
+        StandControlsClient.hud(g);
         if(gaze>=100||flash>0){
             g.pose().pushMatrix();g.pose().scale(2f,2f);
             int a=(int)(2*Math.sin(clock*.45));

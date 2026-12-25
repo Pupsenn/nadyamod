@@ -8,7 +8,8 @@
     "fabric-client-gametest": [
       "me.vitalevich.NadyaNavigationSmoke",
       "me.vitalevich.client.NadyaClientSmoke",
-      "me.vitalevich.client.geo.NadyaAssetSmoke"
+      "me.vitalevich.client.geo.NadyaAssetSmoke",
+      "me.vitalevich.client.NadyaStandControlSmoke"
     ]
   },
   "depends": {

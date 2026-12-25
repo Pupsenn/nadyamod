@@ -93,6 +93,11 @@ def run(path,strict,canonical=None):
                 if isinstance(result,dict) and (v:=ref(result.get('id'))):check(v in items,f'{k}: result item definition {v}')
             if k.startswith(f'data/{NS}/painting_variant/'):
                 if v:=ref(x.get('asset_id')):asset(f'assets/{NS}/textures/painting/{v}.png',k,files)
+        for key,scale in [('glasses',0.78),('mask',0.82)]:
+            model=data.get(f'assets/{NS}/models/item/{key}.json',{})
+            head=model.get('display',{}).get('head',{})
+            check(head.get('rotation')==[0,180,0] and head.get('translation')==[0,0,7.6] and head.get('scale')==[scale]*3,f'{key}: worn face transform')
+            check(model.get('parent')=='minecraft:item/generated' and model.get('textures',{}).get('layer0')==f'nadyamod:item/{key}',f'{key}: preserve held icon and texture')
         sounds=data.get(f'assets/{NS}/sounds.json',{})
         check(bool(sounds),'sound registry present')
         for k,x in data.items():

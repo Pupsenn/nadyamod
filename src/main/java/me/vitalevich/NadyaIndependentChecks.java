@@ -663,4 +663,132 @@ public final class NadyaIndependentChecks {
         for(var biome:no)verify(t,registry.getOrThrow(biome).value().getGenerationSettings().features().stream().flatMap(s->s.stream()).noneMatch(holder->holder.is(feature)),"No raspberries in ineligible biome: "+biome.location());
         t.succeed();
     }
+
+    @GameTest public void actualEmbroideryPaletteAndCooldownCannotQueueClicks(GameTestHelper t) {
+        var p=modePlayer(t,GameType.SURVIVAL);
+        var work=new ItemStack(Core.item("embroidery"));
+        p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,work);
+        p.getInventory().setItem(1,new ItemStack(Core.item("needle")));
+        p.getInventory().setItem(2,new ItemStack(Core.item("thread_2")));
+        verify(t,Embroidery.availableColors(p,work)==(1<<2),"Only actually owned thread appears in survival palette");
+        verify(t,!Embroidery.accept(p,new Embroidery.Action(3,5,""))&&Embroidery.stitches(work)==0,"Forged unavailable color ignored");
+        verify(t,Embroidery.accept(p,new Embroidery.Action(0,3,"")),"First actual stitch accepted");
+        verify(t,Embroidery.grid(work)[0]==3&&p.getInventory().countItem(Core.item("thread_2"))==0,"First stitch consumes one spool and changes cell immediately");
+        verify(t,Embroidery.availableColors(p,work)==(1<<2),"Remaining in-hoop thread bank keeps that color available");
+        verify(t,Embroidery.cooldownRemaining(p)>0&&!Embroidery.accept(p,new Embroidery.Action(1,3,"")),"Click during cooldown ignored, never queued");
+        verify(t,!Embroidery.accept(p,new Embroidery.Action(2,0,"")),"Erase input also respects cooldown");
+        var copy=t.makeMockServerPlayerInLevel();net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.invoker().copyFromPlayer(p,copy,false);
+        verify(t,Embroidery.cooldownRemaining(copy)>0,"Respawn never bypasses accepted stitch cooldown");
+        t.runAfterDelay(12,()->{
+            verify(t,Embroidery.cooldownRemaining(p)==0&&Embroidery.grid(work)[1]==0&&Embroidery.grid(work)[2]==0,"Cooldown elapsed without deferred edits");
+            verify(t,Embroidery.acceptLine(p,new Embroidery.Line(1,4,3))==0,"Ignored click cannot be forged into line anchor");
+            verify(t,Embroidery.acceptLine(p,new Embroidery.Line(0,4,3))==4,"Explicit fresh Shift line applies four actual cells immediately");
+            verify(t,Embroidery.grid(work)[4]==3&&Embroidery.grid(work)[1]==3&&Embroidery.cooldownRemaining(p)>=40,"Atomic line charges entire proportional cooldown");
+            verify(t,!Embroidery.accept(p,new Embroidery.Action(5,3,"")),"Cooldown after atomic line ignores new click");
+            verify(t,Embroidery.accept(p,new Embroidery.Action(-1,0,"QA"))&&p.getMainHandItem().is(Core.item("tapestry")),"Finish is immediate, no stale paint packet can touch finished work");
+            verify(t,!Embroidery.accept(p,new Embroidery.Action(5,3,"")),"Stale packet rejected after finish");
+            setMode(t,p,GameType.CREATIVE);
+            verify(t,Embroidery.availableColors(p,new ItemStack(Core.item("embroidery")))==0xffff,"Creative palette retains all sixteen colors");
+            t.succeed();
+        });
+    }
+    @GameTest public void actualPetSpawnSettingsAndDayNightGate(GameTestHelper t) {
+        var registry=t.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME);
+        var elisey=java.util.List.of(net.minecraft.world.level.biome.Biomes.PLAINS,net.minecraft.world.level.biome.Biomes.SUNFLOWER_PLAINS,net.minecraft.world.level.biome.Biomes.MEADOW,net.minecraft.world.level.biome.Biomes.FOREST,net.minecraft.world.level.biome.Biomes.FLOWER_FOREST,net.minecraft.world.level.biome.Biomes.BIRCH_FOREST);
+        var puff=java.util.List.of(net.minecraft.world.level.biome.Biomes.PLAINS,net.minecraft.world.level.biome.Biomes.SUNFLOWER_PLAINS,net.minecraft.world.level.biome.Biomes.MEADOW,net.minecraft.world.level.biome.Biomes.FOREST,net.minecraft.world.level.biome.Biomes.FLOWER_FOREST,net.minecraft.world.level.biome.Biomes.BIRCH_FOREST,net.minecraft.world.level.biome.Biomes.TAIGA,net.minecraft.world.level.biome.Biomes.SAVANNA,net.minecraft.world.level.biome.Biomes.SNOWY_PLAINS);
+        for(var biome:elisey){var list=registry.getOrThrow(biome).value().getMobSettings().getMobs(net.minecraft.world.entity.MobCategory.CREATURE).unwrap();verify(t,list.stream().filter(e->e.value().type()==Pets.ELISEY).count()==1&&list.stream().anyMatch(e->e.value().type()==Pets.ELISEY&&e.weight()==20&&e.value().minCount()==1&&e.value().maxCount()==3),"Actual registered Elisey group/weight: "+biome.location());}
+        for(var biome:puff){var list=registry.getOrThrow(biome).value().getMobSettings().getMobs(net.minecraft.world.entity.MobCategory.CREATURE).unwrap();verify(t,list.stream().filter(e->e.value().type()==Pets.PUFF).count()==1&&list.stream().anyMatch(e->e.value().type()==Pets.PUFF&&e.weight()==12&&e.value().minCount()==2&&e.value().maxCount()==4),"Actual registered Chiikawa group/weight: "+biome.location());}
+        for(var biome:java.util.List.of(net.minecraft.world.level.biome.Biomes.OCEAN,net.minecraft.world.level.biome.Biomes.NETHER_WASTES,net.minecraft.world.level.biome.Biomes.THE_END)){var list=registry.getOrThrow(biome).value().getMobSettings().getMobs(net.minecraft.world.entity.MobCategory.CREATURE).unwrap();verify(t,list.stream().noneMatch(e->e.value().type()==Pets.ELISEY||e.value().type()==Pets.PUFF),"No pets in unsupported biome "+biome.location());}
+        var l=t.getLevel();var feet=t.absolutePos(new BlockPos(2,2,2));
+        t.setBlock(2,1,2,Blocks.GRASS_BLOCK);t.setBlock(2,2,2,Blocks.AIR);t.setBlock(2,3,2,Blocks.AIR);
+        long before=l.getDayTime();var reason=net.minecraft.world.entity.EntitySpawnReason.NATURAL;
+        try{l.setDayTime(6000);verify(t,Pets.eliseySpawnRules(Pets.ELISEY,l,reason,feet,l.random),"Actual daytime predicate accepts naturally valid grass");
+            l.setDayTime(18000);verify(t,Pets.eliseySpawnRules(Pets.ELISEY,l,reason,feet,l.random),"Night remains possible on safe natural substrate");
+        }finally{l.setDayTime(before);}
+        t.setBlock(2,1,2,Blocks.STONE);verify(t,!Pets.eliseySpawnRules(Pets.ELISEY,l,reason,feet,l.random),"Invalid substrate rejected regardless of time");
+        verify(t,!Pets.villagePuffCandidate(l,feet.below()),"Solid occupied candidate cannot spawn village companion");
+        t.succeed();
+    }
+    @GameTest public void actualMarketTradeUsesPersistedChartEndpoint(GameTestHelper t) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var p=t.makeMockServerPlayerInLevel();var copy=t.makeMockServerPlayerInLevel();
+        p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(Core.item("phone")));
+        p.getInventory().setItem(1,new ItemStack(Core.item("money"),20));
+        var dispatch=p.getServer().getCommands().getDispatcher();int cash=20;
+        for(int choice:new int[]{1,-3}){
+            verify(t,dispatch.execute("nadyabet "+choice+" 7",p.createCommandSourceStack())==1,"Actual user command reserves ticket");
+            var a=Economy.get(p);verify(t,a.marketTicket&&a.marketBase>MarketPath.MIN&&a.marketBase<MarketPath.MAX&&a.stake==7&&Core.balance(p)==cash-7,"Actual seed and entry persisted, exact stake debited");
+            var path=MarketPath.ticket(a.marketSeed,a.asset,a.marketBase);
+            verify(t,path[0]==a.marketBase&&path[40]!=path[0]&&a.direction==Integer.signum(choice),"Exact 10-second price path with non-tie outcome and selected direction");
+            boolean win=choice>0?path[40]>path[0]:path[40]<path[0];
+            verify(t,MarketPath.won(a.marketSeed,a.asset,a.marketBase,a.direction)==win,"Ticket result agrees with chart endpoint");
+            net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.invoker().copyFromPlayer(p,copy,false);
+            var restored=Economy.get(copy);verify(t,restored.marketSeed==a.marketSeed&&restored.marketBase==a.marketBase&&restored.due==a.due&&restored.direction==a.direction,"Seed/entry/direction survive real player COPY_FROM");
+            verify(t,Economy.settle(p,a)&&Core.balance(p)==cash-7+(win?14:0)&&Economy.get(p).stake==0,"Production settlement overload follows observed endpoint");
+            cash=Core.balance(p);verify(t,!Economy.settle(p,a)&&Core.balance(p)==cash,"Stale market ticket never pays twice");
+        }
+        t.succeed();
+    }
+    @GameTest public void actualStandInputDedupAndBombActionsAreDistinct(GameTestHelper t) {
+        var p=modePlayer(t,GameType.CREATIVE);var st=Stands.state(p);
+        var at=net.minecraft.world.phys.Vec3.atBottomCenterOf(t.absolutePos(new BlockPos(2,2,2)));p.setPos(at.x,at.y,at.z);
+        p.addTag("ability2");p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(net.minecraft.world.item.Items.STONE,3));
+        verify(t,!Stands.request(p,999)&&!p.getTags().contains(Stands.ON),"Unknown network input cannot affect stand");
+        verify(t,Stands.request(p,StandGuide.SUMMON)&&!Stands.request(p,StandGuide.SUMMON)&&p.getTags().contains(Stands.ON),"Repeated same-tick summon packet cannot immediately dismiss");
+        verify(t,Stands.request(p,StandGuide.INFO)&&Stands.remaining(p)==0,"Info is non-mutating");
+        verify(t,Stands.request(p,StandGuide.USE)&&p.getMainHandItem().getCount()==3&&Stands.pendingBomb(p)!=null&&(Stands.statusFlags(p,2)&StandGuide.BOMB_ARMED)!=0,"Z marks only; real item count unchanged with authoritative armed flag");
+        verify(t,!Stands.request(p,StandGuide.USE)&&p.getMainHandItem().getCount()==3,"Duplicate Z cannot detonate");
+        verify(t,Stands.request(p,StandGuide.EXTRA)&&p.getMainHandItem().getCount()==2&&Stands.pendingBomb(p)==null&&Stands.remaining(p)>0,"X consumes one actual marked item exactly once");
+        verify(t,!Stands.request(p,StandGuide.EXTRA)&&p.getMainHandItem().getCount()==2,"Same-tick repeat detonation rejected");
+        t.succeed();
+    }
+    @GameTest public void actualStandTimeStopAndKingCrimsonProtectRealEntities(GameTestHelper t) {
+        var p=modePlayer(t,GameType.SURVIVAL);var l=t.getLevel();
+        var at=net.minecraft.world.phys.Vec3.atBottomCenterOf(t.absolutePos(new BlockPos(2,2,2)));p.setPos(at.x,at.y,at.z);
+        var victim=t.spawn(net.minecraft.world.entity.EntityType.COW,new BlockPos(3,2,2));p.addTag("ability0");p.addTag(Stands.ON);
+        var st=Stands.state(p);var prior=victim.position();var velocity=new net.minecraft.world.phys.Vec3(.1,.2,.3);victim.setDeltaMovement(velocity);
+        try{
+            st.cast(p,"use");verify(t,Stands.frozen(victim)&&!Stands.frozen(p)&&Stands.remaining(p)>0,"Time stop captures actual nearby living entity, not owner");
+            victim.setPos(prior.x+1,prior.y,prior.z);Stands.freezeEnd(l);
+            verify(t,victim.position().distanceToSqr(prior)<.0001&&victim.getDeltaMovement().lengthSqr()==0,"Freeze locks actual position and velocity");
+        }finally{var field=Stands.freezes.get(l);if(field!=null&&field.owner.equals(p.getUUID()))Stands.releaseFreeze(l,field);}
+        verify(t,!Stands.frozen(victim)&&victim.getDeltaMovement().distanceToSqr(velocity)<.0001,"Time resumes and previous motion restores");
+        p.removeTag("ability0");p.addTag("ability1");Stands.setCooldown(p,0);
+        st.cast(p,"use");float hp=p.getHealth();
+        verify(t,st.phase>0&&Stands.remaining(p)>0&&p.hasEffect(net.minecraft.world.effect.MobEffects.INVISIBILITY),"King Crimson enters actual protective phase");
+        verify(t,!p.hurtServer(l,p.damageSources().generic(),2)&&p.getHealth()==hp,"Actual damage hook protects player during phase");
+        st.cast(p,"summon");verify(t,st.phase==0&&!p.getTags().contains(Stands.ON),"Dismiss stops protective phase");t.succeed();
+    }
+    @GameTest public void actualStandDoorAndPearlApplyEffectsOnlyAfterValidTarget(GameTestHelper t) {
+        var p=modePlayer(t,GameType.SURVIVAL);var q=t.makeMockServerPlayerInLevel();var st=Stands.state(p);
+        var at=net.minecraft.world.phys.Vec3.atBottomCenterOf(t.absolutePos(new BlockPos(2,2,2)));p.setPos(at.x,at.y,at.z);
+        var cow=t.spawn(net.minecraft.world.entity.EntityType.COW,new BlockPos(3,2,2));p.addTag("ability7");p.addTag(Stands.ON);
+        verify(t,!st.doorPreview(p,q)&&Stands.remaining(p)==0,"Non-consenting player cannot be rewritten");
+        verify(t,st.doorPreview(p,cow)&&!st.doorRule(p,"invalid")&&Stands.remaining(p)==0,"Actual target preview allows only valid rules");
+        verify(t,st.doorRule(p,"slow")&&cow.hasEffect(net.minecraft.world.effect.MobEffects.SLOWNESS)&&Stands.remaining(p)>0,"Rule applied to actual target and cooldown begins");
+        p.removeTag("ability7");p.addTag("ability13");Stands.setCooldown(p,0);
+        p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(net.minecraft.world.item.Items.STONE));st.cast(p,"use");
+        verify(t,Stands.remaining(p)==0,"Non-food cannot become Pearl Jam meal");
+        p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(net.minecraft.world.item.Items.APPLE));st.cast(p,"use");
+        var meal=p.getMainHandItem();var data=meal.getOrDefault(net.minecraft.core.component.DataComponents.CUSTOM_DATA,net.minecraft.world.item.component.CustomData.EMPTY).copyTag();
+        verify(t,meal.is(net.minecraft.world.item.Items.APPLE)&&data.getBooleanOr(Stands.PEARL,false)&&Stands.remaining(p)>0,"Actual apple converted to healing meal");
+        verify(t,meal.get(net.minecraft.core.component.DataComponents.CONSUMABLE).onConsumeEffects().size()>=2,"Healing and side-effect components on real consumable");
+        Stands.setCooldown(p,0);st.cast(p,"use");verify(t,Stands.remaining(p)==0,"Previously prepared meal cannot be repeatedly inflated");t.succeed();
+    }
+
+    @GameTest public void actualStandHarvestAndWonderOnlyAffectEligibleTargets(GameTestHelper t) {
+        var p=modePlayer(t,GameType.SURVIVAL);var l=t.getLevel();var st=Stands.state(p);
+        var at=net.minecraft.world.phys.Vec3.atBottomCenterOf(t.absolutePos(new BlockPos(2,2,2)));p.setPos(at.x,at.y,at.z);
+        var money=new net.minecraft.world.entity.item.ItemEntity(l,at.x+1,at.y,at.z,new ItemStack(Core.item("money"),5));money.setNoPickUpDelay();l.addFreshEntity(money);
+        p.addTag("ability12");st.automaticStand(p);
+        verify(t,!money.isRemoved()&&Core.balance(p)==0&&Stands.remaining(p)==0,"Dismissed Harvest cannot collect actual drop");
+        p.addTag(Stands.ON);st.automaticStand(p);
+        verify(t,money.isRemoved()&&Core.balance(p)==5&&Stands.remaining(p)>0,"Active Harvest collects real stack once; actual currency credit");
+        p.removeTag("ability12");p.addTag("ability14");Stands.setCooldown(p,0);
+        var cow=t.spawn(net.minecraft.world.entity.EntityType.COW,new BlockPos(2,2,3));
+        var zombie=t.spawn(net.minecraft.world.entity.EntityType.ZOMBIE,new BlockPos(3,2,2));
+        float safe=cow.getHealth(),hp=zombie.getHealth();zombie.setTarget(p);
+        st.automaticStand(p);
+        verify(t,zombie.getHealth()<hp&&cow.getHealth()==safe&&Stands.remaining(p)>0,"Wonder of U damages real pursuer, leaves unrelated bystander untouched");
+        t.succeed();
+    }
 }

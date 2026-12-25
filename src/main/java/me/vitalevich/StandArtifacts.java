@@ -33,12 +33,15 @@ public final class StandArtifacts {
         @Override public int getUseDuration(ItemStack s,LivingEntity entity){return 60;}
         @Override public ItemUseAnimation getUseAnimation(ItemStack s){return ItemUseAnimation.BOW;}
         @Override public InteractionResult use(Level l,Player p,InteractionHand hand){
-            if(hand!=InteractionHand.MAIN_HAND||p.isSpectator()||(p instanceof ServerPlayer server&&Stands.id(server)>=0))return InteractionResult.FAIL;
+            if(hand!=InteractionHand.MAIN_HAND||p.isSpectator()||(p instanceof ServerPlayer server&&(Stands.id(server)>=0||Stands.frozen(server)))){
+                if(p instanceof ServerPlayer server)server.sendSystemMessage(Component.literal(Stands.id(server)>=0?"Стенд уже есть. C — информация; пустой диск позволяет его сохранить.":"Стрела доступна из главной руки, без заморозки."));return InteractionResult.FAIL;
+            }
+            if(p instanceof ServerPlayer server)server.displayClientMessage(Component.literal("Удерживай ПКМ 3 секунды для пробуждения стенда…"),true);
             p.startUsingItem(hand);
             return InteractionResult.CONSUME;
         }
         @Override public ItemStack finishUsingItem(ItemStack s,Level level,LivingEntity entity){
-            if(entity instanceof ServerPlayer p&&Stands.id(p)<0){
+            if(entity instanceof ServerPlayer p&&Stands.id(p)<0&&p.isAlive()&&!p.isSpectator()&&!Stands.frozen(p)&&s.is(Core.item("arrow"))&&!s.isEmpty()){
                 // The Arrow is consumed on both outcomes; ordinary creative use also represents one attempt.
                 s.shrink(1);
                 if(p.getRandom().nextInt(100)<15)p.kill(p.level());
@@ -47,7 +50,8 @@ public final class StandArtifacts {
                     while(n>=Stands.weights[j])n-=Stands.weights[j++];
                     p.addTag("ability"+j);p.setHealth(p.getHealth()/2);
                     p.level().sendParticles(ParticleTypes.TOTEM_OF_UNDYING,p.getX(),p.getY()+1,p.getZ(),32,.4,.7,.4,.1);
-                    p.sendSystemMessage(Component.literal("ゴゴゴゴ "+Stands.names[j]));
+                    p.sendSystemMessage(Component.literal("ゴゴゴゴ "+Stands.names[j]+"! Призови стенд (R), используй Z/X, нажми C для справки."));
+                    Stands.sendStatus(p);Stands.showGuide(p);
                     Core.win(p,120);
                 }
             }

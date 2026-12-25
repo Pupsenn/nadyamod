@@ -1,6 +1,7 @@
 package me.vitalevich.client;
 
 import me.vitalevich.Core;
+import me.vitalevich.Embroidery;
 import me.vitalevich.client.geo.GeoRuntime;
 import me.vitalevich.client.geo.GeoAssetContract;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -67,6 +68,19 @@ public final class NadyaClientSmoke implements FabricClientGameTest {
         ctx.runOnClient(mc->mc.player.setXRot(-80f));
         ctx.waitTicks(6);
     }
+    private static java.nio.file.Path evidence(ClientGameTestContext ctx,String name){
+        var source=ctx.takeScreenshot(name);
+        try{var dir=java.nio.file.Path.of("nadya-asset-evidence");java.nio.file.Files.createDirectories(dir);var dest=dir.resolve(name+".png");java.nio.file.Files.copy(source,dest,java.nio.file.StandardCopyOption.REPLACE_EXISTING);return dest;}catch(java.io.IOException e){throw new AssertionError(e);}
+    }
+    private static void equippedFace(TestSingleplayerContext world,ClientGameTestContext ctx,String key){
+        world.getServer().runOnServer(s->{var p=s.getPlayerList().getPlayers().getFirst();p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Core.item(key)));p.inventoryMenu.broadcastChanges();});
+        ctx.waitFor(mc->mc.player.getItemBySlot(EquipmentSlot.HEAD).is(Core.item(key)),200);
+        ctx.runOnClient(mc->{mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);mc.options.hideGui=true;mc.player.setYRot(0);mc.player.setXRot(0);});
+        ctx.waitTicks(8);evidence(ctx,"nadya-face-"+key+"-front");
+        ctx.runOnClient(mc->mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK));
+        ctx.waitTicks(5);evidence(ctx,"nadya-face-"+key+"-back");
+        ctx.runOnClient(mc->{mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);mc.options.hideGui=false;});
+    }
     @Override public void runTest(ClientGameTestContext ctx){
         try(TestSingleplayerContext world=ctx.worldBuilder().setUseConsistentSettings(true).create()){
             ctx.waitFor(mc->mc.level!=null&&mc.player!=null&&mc.screen==null&&!mc.level.getBlockState(mc.player.blockPosition().below()).isAir(),400);
@@ -126,16 +140,39 @@ public final class NadyaClientSmoke implements FabricClientGameTest {
             ctx.waitForScreen(EconomyClient.Phone.class);
             clickLiteral(ctx,"Бинарные опционы");
             ctx.waitFor(mc->mc.screen instanceof EconomyClient.Phone p&&p.app,200);
-            ctx.takeScreenshot("nadya-client-phone");
+            ctx.waitFor(mc->mc.screen instanceof EconomyClient.Phone f&&f.market!=null&&f.market.prices().length==5&&f.market.prices()[f.asset].length>=2,200);
+            int[] sampled=ctx.computeOnClient(mc->{var f=(EconomyClient.Phone)mc.screen;return f.market.prices()[f.asset].clone();});
+            ctx.waitFor(mc->mc.screen instanceof EconomyClient.Phone f&&f.market!=null&&!java.util.Arrays.equals(sampled,f.market.prices()[f.asset]),200);
+            try{var png=javax.imageio.ImageIO.read(evidence(ctx,"nadya-client-phone").toFile());int rise=0,fall=0;for(int y=0;y<png.getHeight();y++)for(int x=0;x<png.getWidth();x++){int rgb=png.getRGB(x,y);if(near(rgb,0x60efcb))rise++;if(near(rgb,0xe87d91))fall++;}require(rise>8&&fall>8,"Actual price chart renders rising and falling server segments");}catch(java.io.IOException e){throw new AssertionError(e);}
             ctx.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             ctx.waitForScreen(null);
             // Embroidery GUI via actual use callback, no forged screen or artwork.
             held(world,ctx,"embroidery");
+            world.getServer().runOnServer(server->{var p=server.getPlayerList().getPlayers().getFirst();p.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);p.getInventory().setItem(9,new ItemStack(Core.item("needle")));p.getInventory().setItem(10,new ItemStack(Core.item("thread_2")));p.inventoryMenu.broadcastChanges();});
+            ctx.waitFor(mc->!mc.player.isCreative()&&mc.player.getInventory().countItem(Core.item("thread_2"))==1,200);
             ctx.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
-            ctx.waitFor(mc->mc.screen!=null&&mc.screen.getTitle().getString().equals("Вышивание"),200);
-            ctx.takeScreenshot("nadya-client-embroidery");
-            ctx.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
-            ctx.waitForScreen(null);
+            ctx.waitForScreen(EmbroideryClient.Loom.class);
+            ctx.waitFor(mc->EmbroideryClient.visiblePalette(mc.screen)==(1<<2),200);
+            int[] palette=ctx.computeOnClient(mc->{var lo=(EmbroideryClient.Loom)mc.screen;require(lo.paletteColor(0)==3&&lo.paletteColor(1)==0,"Only owned color appears in first compact swatch");return new int[]{lo.x+lo.size/2,lo.y+lo.size*16+lo.size/2,lo.size,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight(),lo.rgb(3)};});
+            try{var png=javax.imageio.ImageIO.read(evidence(ctx,"nadya-client-embroidery-palette").toFile());int sx=palette[0]*png.getWidth()/palette[3],sy=palette[1]*png.getHeight()/palette[4];require(near(png.getRGB(sx,sy),palette[5]),"Actual screenshot contains exact owned thread swatch");}catch(java.io.IOException e){throw new AssertionError(e);}
+            ctx.runOnClient(mc->{var lo=(EmbroideryClient.Loom)mc.screen;double y=lo.y+lo.size/2.0;lo.mouseClicked(lo.x+lo.size/2.0,y,0);lo.mouseReleased(lo.x+lo.size/2.0,y,0);lo.mouseClicked(lo.x+lo.size*1.5,y,0);lo.mouseReleased(lo.x+lo.size*1.5,y,0);});
+            ctx.waitFor(mc->Embroidery.grid(mc.player.getMainHandItem())[0]==3,200);
+            ctx.waitTicks(16);
+            require(world.getServer().computeOnServer(server->{var cells=Embroidery.grid(server.getPlayerList().getPlayers().getFirst().getMainHandItem());return cells[0]==3&&cells[1]==0;}),"Actual second GUI click during cooldown never replays");
+            ctx.runOnClient(mc->{var lo=(EmbroideryClient.Loom)mc.screen;lo.mouseClicked(lo.x+lo.size*2.5,lo.y+lo.size/2.0,0);lo.mouseReleased(lo.x+lo.size*2.5,lo.y+lo.size/2.0,0);});
+            ctx.waitFor(mc->Embroidery.grid(mc.player.getMainHandItem())[2]==3,200);
+            evidence(ctx,"nadya-client-embroidery");
+            ctx.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);ctx.waitForScreen(null);
+            equippedFace(world,ctx,"glasses");equippedFace(world,ctx,"mask");equippedFace(world,ctx,"glasses");
+            ctx.runOnClient(mc->{var sm=mc.getSoundManager();for(String key:java.util.List.of("judas","bad_romance","say_so","red","blood","night","dream","giraffes"))require(sm.getSoundEvent(Core.id("music_disc."+key))!=null,"Loaded record sound event "+key);
+                for(String key:java.util.List.of("to_be_continued","mge.golem_hurt","mge.golem_attack","mge.golem_death"))require(sm.getSoundEvent(Core.id(key))!=null,"Loaded supplied effect "+key);});
+            int prior=ctx.computeOnClient(mc->NadyaModClient.testSoundCalls("to_be_continued"));
+            world.getServer().runCommand("kill @a");ctx.waitForScreen(net.minecraft.client.gui.screens.DeathScreen.class);
+            ctx.waitFor(mc->NadyaModClient.testSoundCalls("to_be_continued")==prior+1,200);
+            ctx.runOnClient(mc->mc.screen.resize(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight()));
+            ctx.waitTicks(5);require(ctx.computeOnClient(mc->NadyaModClient.testSoundCalls("to_be_continued"))==prior+1,"Death screen resize does not re-request supplied sound");
+            evidence(ctx,"nadya-client-death-audio");
+
         }
         System.out.println("NADYA_CLIENT_SMOKE_PASSED: integrated world, fallback renderer, HUD state, pose packet, phone, embroidery");
     }

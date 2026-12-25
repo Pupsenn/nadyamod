@@ -16,6 +16,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import java.nio.file.Files;
 import java.util.concurrent.ThreadLocalRandom;
+import java.security.SecureRandom;
+import java.util.WeakHashMap;
+import java.util.Map;
 import java.util.function.Predicate;
 import static me.vitalevich.Core.*;
 
@@ -30,9 +33,29 @@ public final class Economy {
         public static final Type<Update> TYPE=new Type<>(Core.id("phone"));
         public Type<Update> type(){return TYPE;}
     }
+    /** Separate packet prevents a seed or future price sample from leaving the server. */
+    public record MarketUpdate(String data) implements CustomPacketPayload {
+        public static final Type<MarketUpdate> TYPE=new Type<>(Core.id("phone_market"));
+        public Type<MarketUpdate> type(){return TYPE;}
+    }
+    private static final Map<ServerPlayer,MarketPath.Board> BOARDS=new WeakHashMap<>();
+    private static final SecureRandom MARKET_RANDOM=new SecureRandom();
+    private static MarketPath.Board board(ServerPlayer p,long now){
+        return BOARDS.computeIfAbsent(p,key->new MarketPath.Board(MARKET_RANDOM.nextLong(),now));
+    }
+    private static void market(ServerPlayer p,Account a,long now,boolean send){
+        var b=board(p,now);
+        b.update(now,a.asset,a.due,a.marketBase,a.marketSeed,a.stake>0&&a.marketTicket);
+        if(send&&ServerPlayNetworking.canSend(p,MarketUpdate.TYPE))
+            ServerPlayNetworking.send(p,new MarketUpdate(JSON.toJson(b.view())));
+    }
+    public static MarketPath.View decodeMarket(String data){return JSON.fromJson(data,MarketPath.View.class);}
     public static class Account {
         public int asset, stake, direction, streak, cash;
         public long due, net, signedAt;
+        long marketSeed;
+        int marketBase;
+        boolean marketTicket;
         int books, royalties, profits, fee, reservedFee,recentFeeRemaining,reservedRoyalties,reservedProfits;
         long reservedFeeSignedAt;
         boolean ledgerReserved;
@@ -45,7 +68,11 @@ public final class Economy {
         }
         void send(ServerPlayer p, boolean open){
             cash=balance(p);
-            if(ServerPlayNetworking.canSend(p,Update.TYPE))ServerPlayNetworking.send(p,new Update((open?"1":"0")+JSON.toJson(this)));
+            if(ServerPlayNetworking.canSend(p,Update.TYPE)){
+                var visible=JSON.toJsonTree(this).getAsJsonObject();
+                visible.remove("marketSeed");visible.remove("marketBase");visible.remove("marketTicket");
+                ServerPlayNetworking.send(p,new Update((open?"1":"0")+JSON.toJson(visible)));
+            }
         }
         // Attribute spending to ordinary funds before earned funds on losses of cash.
         void cap(int amount){
@@ -105,7 +132,7 @@ public final class Economy {
     static int trade(ServerPlayer p,int choice,int size){
         if(!p.isAlive()||p.isSpectator()||Stands.frozen(p)||!p.isHolding(item("phone"))||choice<-ASSETS.length||choice>ASSETS.length)return 0;
         Account a=get(p);
-        if(choice==0){win(p,24);a.send(p,false);return 1;}
+        if(choice==0){win(p,24);a.send(p,false);market(p,a,System.currentTimeMillis(),true);return 1;}
         int total=balance(p);
         if(size==0)size=total;
         if(a.stake!=0||size<=0||size>total||p.getTags().size()>=1024||!pay(p,size)){Core.sound(p,"economy.error");return 0;}
@@ -124,16 +151,25 @@ public final class Economy {
         a.recentFeeRemaining-=a.reservedFee;
         a.ledgerReserved=true;
         a.due=started+10000;
+        var marketBoard=board(p,started);
+        marketBoard.update(started,-1,0,0,0,false);
+        a.marketBase=marketBoard.latest(a.asset);
+        a.marketSeed=MARKET_RANDOM.nextLong();
+        a.marketTicket=true;
         a.save(p);
         win(p,25);
         Core.sound(p,"economy.bet");
         if(a.all)win(p,30);
         if(fighting.test(p))win(p,170);
-        a.send(p,false);
+        a.send(p,false);market(p,a,started,true);
         return 1;
     }
 
-    static boolean settle(ServerPlayer p,Account a){return settle(p,a,ThreadLocalRandom.current().nextBoolean());}
+    static boolean settle(ServerPlayer p,Account a){
+        boolean success=a.marketTicket&&a.asset>=0&&a.asset<ASSETS.length&&a.marketBase>MarketPath.MIN+1&&a.marketBase<MarketPath.MAX-1
+            ?MarketPath.won(a.marketSeed,a.asset,a.marketBase,a.direction):ThreadLocalRandom.current().nextBoolean();
+        return settle(p,a,success);
+    }
     /** Accept only the still-pending persisted ticket, so stale calls cannot double-pay. */
     static boolean settle(ServerPlayer p,Account ticket,boolean success){
         Account a=get(p);
@@ -170,6 +206,7 @@ public final class Economy {
         p.sendSystemMessage(Component.literal(result));
         a.history=result+"   "+a.history.split("   ")[0];
         a.stake=0;
+        a.marketTicket=false;a.marketSeed=0;a.marketBase=0;
         a.royaltyAtBet=false;a.reservedFee=0;a.reservedRoyalties=0;a.reservedProfits=0;a.reservedFeeSignedAt=0;a.ledgerReserved=false;
         a.cap(balance(p));a.save(p);a.send(p,false);return true;
     }
@@ -182,9 +219,11 @@ public final class Economy {
         }catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
         PayloadTypeRegistry.playS2C().register(Update.TYPE,StreamCodec.composite(
             ByteBufCodecs.STRING_UTF8,Update::data,Update::new));
+        PayloadTypeRegistry.playS2C().register(MarketUpdate.TYPE,StreamCodec.composite(
+            ByteBufCodecs.STRING_UTF8,MarketUpdate::data,MarketUpdate::new));
         UseItemCallback.EVENT.register((player,level,hand)->{
             if(!player.getItemInHand(hand).is(item("phone"))||player.isSpectator())return InteractionResult.PASS;
-            if(player instanceof ServerPlayer p){win(p,23);get(p).send(p,true);}
+            if(player instanceof ServerPlayer p){win(p,23);var a=get(p);a.send(p,true);market(p,a,System.currentTimeMillis(),true);}
             return InteractionResult.SUCCESS;
         });
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("nadyabet")
@@ -195,12 +234,16 @@ public final class Economy {
         net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
             Account a=get(old);a.save(next);
         });
+        ServerPlayConnectionEvents.DISCONNECT.register((h,server)->BOARDS.remove(h.player));
         ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%5!=0)return;
             for(ServerPlayer p:server.getPlayerList().getPlayers()){
                 if(!p.isAlive())continue;
                 Account a=get(p);
-                if(a.stake>0&&System.currentTimeMillis()>=a.due)settle(p,a);
+                long now=System.currentTimeMillis();
+                boolean phone=p.isHolding(item("phone"));
+                if(phone||a.stake>0)market(p,a,now,phone);
+                if(a.stake>0&&now>=a.due)settle(p,a);
                 else {int before=a.royalties+a.profits;a.cap(balance(p));if(a.royalties+a.profits!=before)a.save(p);}
                 if(p.getInventory().contains(item("phone").getDefaultInstance()))win(p,23);
                 int cash=balance(p);

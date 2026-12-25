@@ -23,6 +23,11 @@ jobs:
           distribution: 'microsoft'
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
+      - name: pure fictional market checks
+        run: |
+          mkdir -p build/market-qa
+          javac --release 21 -d build/market-qa src/main/java/me/vitalevich/MarketPath.java tests/market/MarketPathTest.java
+          java -cp build/market-qa me.vitalevich.MarketPathTest
       - name: build
         run: ./gradlew build
       - name: dedicated Fabric GameTests (Loader 0.17.0)
@@ -35,8 +40,9 @@ jobs:
         run: |
           jar=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -print | sort | head -n 1)
           test -n "$jar"
-          python3 qa/validate_nadya_jar.py --canonical qa/advancement_contract.json "$jar"
+          python3 qa/validate_nadya_jar.py --strict-assets --canonical qa/advancement_contract.json "$jar"
           python3 qa/validate_art_overlay.py "$jar"
+          python3 qa/validate_audio_overlay.py "$jar"
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:

@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.entity.state.PlayerRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
 
@@ -35,10 +36,14 @@ abstract class NadyaSky {
 
 @Mixin(DeathScreen.class)
 abstract class NadyaDeath {
+    @Unique private boolean nadyaDeathSoundPlayed;
     @Inject(method="init",at=@At("TAIL"))
     private void nadyaDeath(CallbackInfo ci){
         NadyaModClient.trigger(151);
-        NadyaModClient.sound("continued",SoundEvents.UI_TOAST_OUT);
+        if(!nadyaDeathSoundPlayed){
+            nadyaDeathSoundPlayed=true;
+            NadyaModClient.sound("to_be_continued",SoundEvents.UI_TOAST_OUT);
+        }
     }
     @ModifyArg(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/GuiGraphics;drawCenteredString(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;III)V",ordinal=0),index=1)
     private Component nadyaTitle(Component original){return Component.literal("§6§l← To Be Continued");}

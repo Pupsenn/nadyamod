@@ -52,7 +52,7 @@ import net.minecraft.world.level.storage.loot.predicates.LootItemRandomChanceCon
 import net.minecraft.world.phys.*;
 
 public final class Stands {
- static final String[] names="The World|King Crimson|Killer Queen|Bites the Dust|Crazy Diamond|Gold Experience|The Hand|Heaven's Door|Made in Heaven|Sticky Fingers|Moody Blues|Paisley Park|Harvest|Pearl Jam|Wonder of U".split("[|]");
+ static final String[] names=StandGuide.ALL.stream().map(StandGuide.Entry::name).toArray(String[]::new);
  static final int[] weights={10,10,10,4,15,15,15,15,3,20,20,20,20,20,3};
  static final String ON="stand_active",V="nadya_vamp",U="nadya_ultimate";
  static final Map<ServerPlayer,Stands> states=new WeakHashMap<>();
@@ -114,6 +114,8 @@ public final class Stands {
  static final int REPLAY_INTERVAL=5,REPLAY_LIMIT=4096,REPLAY_PLAYBACK_LIMIT=128;
  static final ThreadLocal<UUID> STAND_ATTACKER=new ThreadLocal<>();
  int cd,phase;
+ final long[] lastInput={Long.MIN_VALUE,Long.MIN_VALUE,Long.MIN_VALUE,Long.MIN_VALUE};
+ int lastAction=-1,lastResult;
  UUID doorTarget,aggressor;
  long doorUntil,aggressorUntil;
  BlockPos route;
@@ -137,12 +139,45 @@ public final class Stands {
   for(int i=0;i<15;i++)if(p.getTags().contains("ability"+i))return i;
   return -1;
  }
+ /** The request contains only a button id, never a stand, target or player id. */
+ public record Input(int action) implements CustomPacketPayload {
+  public static final Type<Input> TYPE=new Type<>(Core.id("stand_input"));
+  @Override public Type<Input> type(){return TYPE;}
+ }
+ /** Owner-only status, independent of the visible GeckoLib model. */
+ public record Status(int standId,int active,int cooldown,int flags,int lastAction,int lastResult) implements CustomPacketPayload {
+  public static final Type<Status> TYPE=new Type<>(Core.id("stand_status"));
+  @Override public Type<Status> type(){return TYPE;}
+ }
+ static boolean request(ServerPlayer p,int action){
+  String op=StandGuide.actionName(action);if(op==null)return false;
+  var st=state(p);long now=clock(p);if(st.lastInput[action]==now)return false;st.lastInput[action]=now;
+  boolean accepted=st.cast(p,op);st.lastAction=action;st.lastResult=accepted?1:0;sendStatus(p);return accepted;
+ }
+ static void showGuide(ServerPlayer p){msg(p,StandGuide.guide(id(p),p.getTags().contains(ON),remaining(p)));}
+ static int statusFlags(ServerPlayer p,int power){
+  var st=state(p);int flags=0;
+  if(power==3){long target=clock(p)-REWIND_TICKS;String dim=dimension(p);Frame f=bestCheckpoint(p,target,dim);var h=histories.get(p.getUUID());
+   if(h!=null)for(Frame candidate:h)if(eligibleFrame(candidate,target,dim)&&(f==null||candidate.tick>=f.tick))f=candidate;
+   if(eligibleFrame(f,target,dim)&&safePosition(p,f.pos))flags|=StandGuide.READY_REWIND;
+  }
+  if(power==2&&pendingBomb(p)!=null)flags|=StandGuide.BOMB_ARMED;
+  if(power==9){var z=getZipper(p);if(z!=null&&z.dimension.equals(dimension(p)))flags|=z.open?StandGuide.ZIPPER_OPEN:StandGuide.ZIPPER_CLOSED;}
+  if(power==11&&st.route!=null&&p.level().getGameTime()<st.routeUntil)flags|=StandGuide.ROUTE_ACTIVE;
+  if(power==7&&st.doorTarget!=null&&clock(p)<=st.doorUntil)flags|=StandGuide.DOOR_PENDING;
+  return flags;
+ }
+ static void sendStatus(ServerPlayer p){
+  if(p.connection==null||!ServerPlayNetworking.canSend(p,Status.TYPE))return;int power=id(p);var st=state(p);
+  ServerPlayNetworking.send(p,new Status(power,power>=0&&p.getTags().contains(ON)&&p.isAlive()?1:0,remaining(p),statusFlags(p,power),st.lastAction,st.lastResult));
+ }
  public record Visual(int entityId,int standId,int action,int cooldown) implements CustomPacketPayload {
   public static final Type<Visual> TYPE=new Type<>(Core.id("stand_visual"));
   @Override public Type<Visual> type(){return TYPE;}
  }
  static final String VISIBLE="stand_active";
  static void visual(ServerPlayer owner,int action){
+  sendStatus(owner);
   int power=id(owner);
   boolean active=owner.getTags().contains(ON)&&power>=0&&owner.isAlive();
   for(ServerPlayer viewer:owner.level().players()){
@@ -157,6 +192,9 @@ public final class Stands {
   if(chance>0)b.withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(chance)).add(LootItem.lootTableItem(Core.item(key))));
  }
  public static void init(){
+  PayloadTypeRegistry.playC2S().register(Input.TYPE,StreamCodec.composite(ByteBufCodecs.INT,Input::action,Input::new));
+  PayloadTypeRegistry.playS2C().register(Status.TYPE,StreamCodec.composite(ByteBufCodecs.INT,Status::standId,ByteBufCodecs.INT,Status::active,ByteBufCodecs.INT,Status::cooldown,ByteBufCodecs.INT,Status::flags,ByteBufCodecs.INT,Status::lastAction,ByteBufCodecs.INT,Status::lastResult,Status::new));
+  ServerPlayNetworking.registerGlobalReceiver(Input.TYPE,(packet,ctx)->request(ctx.player(),packet.action()));
   PayloadTypeRegistry.playS2C().register(Visual.TYPE,StreamCodec.composite(ByteBufCodecs.INT,Visual::entityId,ByteBufCodecs.INT,Visual::standId,ByteBufCodecs.INT,Visual::action,ByteBufCodecs.INT,Visual::cooldown,Visual::new));
   LootTableEvents.MODIFY.register((key,b,s,r)->{
    String path=key.location().getPath();
@@ -175,18 +213,17 @@ public final class Stands {
   });
   CommandRegistrationCallback.EVENT.register((d,r,e)->{
    var root=literal("stand");
-   for(String op:List.of("summon","info","use","extra"))
-    root.then(literal(op).executes(c->{var p=c.getSource().getPlayerOrException();state(p).cast(p,op);return 1;}));
+   for(int i=0;i<4;i++){final int action=i;root.then(literal(StandGuide.actionName(action)).executes(c->request(c.getSource().getPlayerOrException(),action)?1:0));}
    root.then(literal("door").then(literal("consent").executes(c->{
     var p=c.getSource().getPlayerOrException();
     boolean allowing=!p.removeTag(DOOR_CONSENT);if(allowing)p.addTag(DOOR_CONSENT);
     msg(p,allowing?"Heaven's Door: разрешено":"Heaven's Door: запрещено");return 1;
    })).then(literal("rule").then(net.minecraft.commands.Commands.argument("rule",StringArgumentType.word()).executes(c->{
-    var p=c.getSource().getPlayerOrException();return state(p).doorRule(p,StringArgumentType.getString(c,"rule"))?1:0;
+    var p=c.getSource().getPlayerOrException();boolean ok=state(p).doorRule(p,StringArgumentType.getString(c,"rule"));if(!ok)msg(p,"Heaven's Door: правило недоступно, снова выбери живую цель и проверь согласие.");sendStatus(p);return ok?1:0;
    }))));
-   root.then(literal("bomb").then(literal("cancel").executes(c->{var p=c.getSource().getPlayerOrException();if(!activePower(p,2))return 0;String token=pendingBomb(p);if(!consumeBombRight(p,token))return 0;msg(p,"Killer Queen: метка обезврежена.");return 1;})));
+   root.then(literal("bomb").then(literal("cancel").executes(c->{var p=c.getSource().getPlayerOrException();if(!activePower(p,2))return 0;String token=pendingBomb(p);if(!consumeBombRight(p,token)){msg(p,"Killer Queen: активной метки нет.");return 0;}msg(p,"Killer Queen: метка обезврежена.");sendStatus(p);return 1;})));
   root.then(literal("locate").then(net.minecraft.commands.Commands.argument("target",StringArgumentType.word()).executes(c->{
-    var p=c.getSource().getPlayerOrException();return state(p).locate(p,StringArgumentType.getString(c,"target"))?1:0;
+    var p=c.getSource().getPlayerOrException();boolean ok=state(p).locate(p,StringArgumentType.getString(c,"target"));sendStatus(p);return ok?1:0;
    })));
    d.register(root);
   });
@@ -246,10 +283,10 @@ public final class Stands {
     if(j==-1&&i>=0){
      CustomData.update(DataComponents.CUSTOM_DATA,x,t->t.putInt("power",i));
      x.set(DataComponents.CUSTOM_NAME,Component.literal(names[i]));
-     p.removeTag("ability"+i);p.removeTag(ON);if(i==3)clearRewind(p);if(i==9)clearZipper(p);state(p).clearTransient();visual(p,4);
+     p.removeTag("ability"+i);p.removeTag(ON);if(i==3)clearRewind(p);if(i==9)clearZipper(p);state(p).clearTransient();visual(p,4);msg(p,"Стенд сохранён на диске: "+names[i]);
     }else if(j>=0&&j<15&&i<0){
-     p.addTag("ability"+j);x.remove(DataComponents.CUSTOM_DATA);x.remove(DataComponents.CUSTOM_NAME);state(p).clearTransient();Core.win(p,120);
-    }
+     p.addTag("ability"+j);x.remove(DataComponents.CUSTOM_DATA);x.remove(DataComponents.CUSTOM_NAME);state(p).clearTransient();Core.win(p,120);sendStatus(p);showGuide(p);
+    }else{msg(p,i>=0?"Сначала извлеки свой стенд на пустой диск.":"Этот диск пуст: сначала получи стенд стрелой.");return InteractionResult.FAIL;}
    }else if(x.is(Core.item("red_stone"))&&p.getTags().contains(V)&&p.addTag(U)){
     x.shrink(1);Core.win(p,123);
    }else if(p.getTags().contains(V)&&x.has(DataComponents.FOOD)){
@@ -412,7 +449,7 @@ public final class Stands {
  boolean freezeWorld(ServerPlayer p){
   if(freezes.containsKey(p.level()))return false;
   var f=new FreezeField(p);freezes.put(p.level(),f);capture(p.level(),f);freezeEnd(p.level());
-  recordTimeStop(p.level(),f);return true;
+  recordTimeStop(p.level(),f);p.level().sendParticles(ParticleTypes.END_ROD,p.getX(),p.getY()+1,p.getZ(),36,1.8,.6,1.8,.02);msg(p,"The World: время остановлено на 5 секунд!");return true;
  }
  void prediction(ServerPlayer p){
   var l=p.level();var motion=p.getDeltaMovement();var step=motion.lengthSqr()<.01?p.getLookAngle().scale(.2):motion;
@@ -507,16 +544,28 @@ public final class Stands {
   }
   broken.remove(candidate);recordPlacement(p,candidate.pos);return true;
  }
+ boolean restoreAimedBlock(ServerPlayer p){
+  var l=p.level();long now=l.getGameTime();broken.removeIf(b->now-b.tick>1200);
+  Vec3 eye=p.getEyePosition(),dir=p.getLookAngle();double obstruction=p.pick(12,0,false).getLocation().distanceTo(eye);
+  Broken candidate=null;double score=Double.POSITIVE_INFINITY;
+  for(Broken b:broken){Vec3 center=Vec3.atCenterOf(b.pos),delta=center.subtract(eye);double along=delta.dot(dir);
+   if(along<0||along>12||along>obstruction+.85||delta.subtract(dir.scale(along)).lengthSqr()>1.5||!mayChange(p,b.pos)||!l.getBlockState(b.pos).isAir()||!b.state.canSurvive(l,b.pos))continue;
+   double rank=delta.subtract(dir.scale(along)).lengthSqr()*12+along*.12;
+   if(rank<score){candidate=b;score=rank;}
+  }
+  return candidate!=null&&restoreBlock(p,Vec3.atCenterOf(candidate.pos));
+ }
  boolean goldExperience(ServerPlayer p,BlockPos pos){
   if(!ownBlock(p,pos))return false;var l=p.level();var original=l.getBlockState(pos);
   if(!l.getBlockState(pos.above()).isAir()||!l.destroyBlock(pos,false))return false;
   placed.get(l).remove(pos);boolean success=false;
-  int kind=l.random.nextInt(4);
-  if(kind==0||kind==1){
-   BlockState plant=(kind==0?Blocks.POPPY:Blocks.DANDELION).defaultBlockState();
-   if(plant.canSurvive(l,pos))success=l.setBlockAndUpdate(pos,plant);
-  }else if(kind==2)success=EntityType.CHICKEN.spawn(l,pos,EntitySpawnReason.EVENT)!=null;
-  else success=EntityType.RABBIT.spawn(l,pos,EntitySpawnReason.EVENT)!=null;
+  int first=l.random.nextInt(4);
+  for(int attempt=0;attempt<4&&!success;attempt++){
+   int kind=(first+attempt)%4;
+   if(kind==0||kind==1){BlockState plant=(kind==0?Blocks.POPPY:Blocks.DANDELION).defaultBlockState();if(plant.canSurvive(l,pos))success=l.setBlockAndUpdate(pos,plant);}
+   else if(kind==2)success=EntityType.CHICKEN.spawn(l,pos,EntitySpawnReason.EVENT)!=null;
+   else success=EntityType.RABBIT.spawn(l,pos,EntitySpawnReason.EVENT)!=null;
+  }
   if(!success&&l.getBlockState(pos).isAir()){l.setBlockAndUpdate(pos,original);recordPlacement(p,pos);}
   return success;
  }
@@ -695,14 +744,14 @@ public final class Stands {
   msg(p,"Moody Blues: воспроизведение "+playback.size()+" исторических кадров игрока, движения и действия отмечены частицами.");return true;
  }
  boolean locate(ServerPlayer p,String target){
-  if(!activePower(p,11)||remaining(p)>0||!p.isHolding(Core.item("phone")))return false;var l=p.level();BlockPos pos=null;
+  if(!activePower(p,11)){msg(p,"Paisley Park: сначала призови стенд.");return false;}if(remaining(p)>0){msg(p,"Paisley Park: перезарядка "+((remaining(p)+19)/20)+" сек.");return false;}if(!p.isHolding(Core.item("phone"))){msg(p,"Paisley Park: возьми телефон в руку.");return false;}var l=p.level();BlockPos pos=null;
   switch(target){
    case "teiku","dodo","club"->pos=Places.locate(p,target);
    case "item"->{var held=p.getOffhandItem();var e=l.getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(48),x->held.isEmpty()||x.getItem().is(held.getItem())).stream().min(Comparator.comparingDouble(x->x.distanceToSqr(p))).orElse(null);if(e!=null)pos=e.blockPosition();}
    case "village"->pos=l.findNearestMapStructure(net.minecraft.tags.StructureTags.VILLAGE,p.blockPosition(),16,false);
    default->{return false;}
   }
-  if(pos==null)return false;route=pos.immutable();routeUntil=l.getGameTime()+2400;msg(p,"Paisley Park: маршрут "+route.toShortString());routeTick(p);award(p,11,!target.equals("item"));return true;
+  if(pos==null){msg(p,"Paisley Park: цель не найдена в доступном радиусе.");return false;}route=pos.immutable();routeUntil=l.getGameTime()+2400;msg(p,"Paisley Park: маршрут "+route.toShortString());routeTick(p);award(p,11,!target.equals("item"));return true;
  }
  void routeTick(ServerPlayer p){
   if(id(p)!=11||!p.getTags().contains(ON)||p.level().getGameTime()>=routeUntil){route=null;return;}
@@ -780,43 +829,48 @@ public final class Stands {
   Core.win(p,143);
  }
  void award(ServerPlayer p,int i,boolean specific){setCooldown(p,cooldownTicks(Drinks.teaBoost(p)));visual(p,2);recordCast(p,i,specific);}
- void cast(ServerPlayer p,String op){
-  int i=id(p);if(i<0){msg(p,"Нужна стрела стенда");return;}
-  if(!p.isAlive()||p.isSpectator()||frozen(p))return;
+ boolean cast(ServerPlayer p,String op){
+  if(op.equals("info")){showGuide(p);return true;}
+  int i=id(p);if(i<0){msg(p,StandGuide.noStand());return false;}
+  if(!p.isAlive()||p.isSpectator()){msg(p,"Стенд недоступен в этом состоянии.");return false;}
+  if(frozen(p)){msg(p,"Ты заморожен остановкой времени.");return false;}
   if(op.equals("summon")){
    boolean dismissed=p.removeTag(ON);if(!dismissed)p.addTag(ON);else{phase=0;route=null;doorTarget=null;playback.clear();}
-   Core.sound(p,"stand.summon");visual(p,dismissed?4:1);return;
+   Core.sound(p,"stand.summon");visual(p,dismissed?4:1);
+   msg(p,names[i]+(dismissed?": отозван.":": призван! "+StandGuide.get(i).shortText()+". C — подробности."));return true;
   }
-  cd=remaining(p);boolean extra=op.equals("extra");
-  if(i==9&&extra&&p.getTags().contains(ON)){if(!toggleZipper(p))msg(p,"Sticky Fingers: рядом нет доступного прохода.");return;}
-  if(!p.getTags().contains(ON)||cd>0||(!extra&&!op.equals("use"))||i==3){
-   msg(p,names[i]+" • "+(p.getTags().contains(ON)?"активен":"отозван")+" • "+((cd+19)/20)+" с");return;
-  }
-  var l=p.level();var t=aim(p,16);var x=p.getMainHandItem();var v=p.getLookAngle();
+  boolean extra=op.equals("extra");if(!extra&&!op.equals("use"))return false;
+  if(!p.getTags().contains(ON)){msg(p,"Сначала призови "+names[i]+" (по умолчанию R или /stand summon). C — справка.");return false;}
+  if(i==3){msg(p,"Bites the Dust: снимок 60 секунд назад нужен для автоматического возврата после смертельного урона. "+StandGuide.statusHint(i,statusFlags(p,i)));return false;}
+  if(extra&&!StandGuide.extraAvailable(i)){msg(p,names[i]+": дополнительной способности нет. C — справка.");return false;}
+  if(i==9&&extra){boolean toggled=toggleZipper(p);if(!toggled)msg(p,"Sticky Fingers: рядом нет доступного прохода.");return toggled;}
+  cd=remaining(p);if(cd>0){msg(p,names[i]+": перезарядка "+((cd+19)/20)+" сек.");return false;}
+  var l=p.level();var t=aim(p,16);var x=p.getMainHandItem();
   var hit=p.pick(12,0,false);var pos=hit instanceof BlockHitResult b&&hit.getType()==HitResult.Type.BLOCK?b.getBlockPos():BlockPos.containing(hit.getLocation());
   boolean success=false,specific=true;
   switch(i){
    case 0->success=freezeWorld(p);
-   case 1->{prediction(p);if(extra)return;phase=80;p.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY,80));success=true;}
-   case 2->{if(!extra&&pendingBomb(p)==null){if(!armBomb(p))msg(p,"Killer Queen: нужен предмет.");return;}success=detonateBomb(p);specific=false;}
-   case 4->{if(extra||(!x.isDamaged()&&t==null))success=restoreBlock(p,hit.getLocation());
+   case 1->{prediction(p);if(extra)return true;phase=80;p.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY,80));msg(p,"King Crimson: 4 секунды пропущенного времени — обычный урон не действует.");success=true;}
+   case 2->{String token=pendingBomb(p);if(!extra){if(token!=null){msg(p,"Метка уже поставлена. X — взорвать, /stand bomb cancel — отменить.");return false;}if(!armBomb(p)){msg(p,"Killer Queen: нужен предмет в главной руке.");return false;}return true;}if(token==null){msg(p,"Сначала пометь предмет с помощью Z.");return false;}success=detonateBomb(p);specific=false;}
+   case 4->{if(extra||(!x.isDamaged()&&t==null))success=restoreAimedBlock(p);
     if(!success&&!extra){specific=false;if(t!=null&&t!=p&&t.getHealth()<t.getMaxHealth()){t.heal(12);success=true;}
      else if(x.isDamaged()){x.setDamageValue(0);success=true;}}
    }
    case 5->success=hit.getType()==HitResult.Type.BLOCK&&goldExperience(p,pos);
    case 6->{if(extra){success=shortStep(p);specific=false;}
-    else{success=hit.getType()==HitResult.Type.BLOCK&&eraseOwnBlock(p,pos);if(!success&&t!=null&&t!=p){specific=false;t.setDeltaMovement(p.position().subtract(t.position()).normalize().scale(2));t.hurtMarked=true;success=true;}}}
-   case 7->{doorPreview(p,t);return;}
-   case 8->success=startFast(p);
+    else{success=hit.getType()==HitResult.Type.BLOCK&&eraseOwnBlock(p,pos);if(!success&&t!=null&&t!=p){if(t instanceof ServerPlayer other&&!p.canHarmPlayer(other))break;specific=false;t.setDeltaMovement(p.position().subtract(t.position()).normalize().scale(2));t.hurtMarked=true;success=true;}}}
+   case 7->{boolean preview=doorPreview(p,t);if(!preview)msg(p,StandGuide.failure(i));return preview;}
+   case 8->{success=startFast(p);if(success){p.level().sendParticles(ParticleTypes.END_ROD,p.getX(),p.getY()+1,p.getZ(),32,1.6,.6,1.6,.03);msg(p,"Made in Heaven: ускорение началось на 10 секунд.");}}
    case 9->success=zipper(p,hit);
    case 10->success=replay(p,hit.getLocation());
-   case 11->{locate(p,extra?"item":"village");return;}
+   case 11->{return locate(p,extra?"item":"village");}
    case 12->{success=harvest(p);specific=false;}
    case 13->success=prepareMeal(p);
    case 14->success=calamity(p);
-   default->{return;}
+   default->{return false;}
   }
-  if(success){if(i==0||i==8||i==10){setCooldown(p,cooldownTicks(Drinks.teaBoost(p)));visual(p,2);}else award(p,i,specific);if(extra)visual(p,3);}
-  else msg(p,names[i]+": нет подходящей цели или условия не выполнены.");
+  if(success){if(i==0||i==8||i==10){setCooldown(p,cooldownTicks(Drinks.teaBoost(p)));visual(p,2);}else award(p,i,specific);if(extra)visual(p,3);p.displayClientMessage(Component.literal(names[i]+": способность применена"),true);}
+  else msg(p,names[i]+": "+StandGuide.failure(i));
+  return success;
  }
 }

@@ -7,6 +7,10 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.*;
@@ -40,17 +44,18 @@ public final class Pets {
         FabricDefaultAttributeRegistry.register(ELISEY, Cow.createAttributes());
         FabricDefaultAttributeRegistry.register(PUFF, Cat.createAttributes());
         SpawnPlacements.register(ELISEY, SpawnPlacementTypes.ON_GROUND,
-            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Animal::checkAnimalSpawnRules);
+            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Pets::eliseySpawnRules);
         SpawnPlacements.register(PUFF, SpawnPlacementTypes.ON_GROUND,
             Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Animal::checkAnimalSpawnRules);
-        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(Biomes.PLAINS, Biomes.MEADOW),
-            MobCategory.CREATURE, ELISEY, 8, 1, 3);
-        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(Biomes.FOREST, Biomes.TAIGA, Biomes.MEADOW),
-            MobCategory.CREATURE, PUFF, 8, 2, 4);
+        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(Biomes.PLAINS,Biomes.SUNFLOWER_PLAINS,Biomes.MEADOW,Biomes.FOREST,Biomes.FLOWER_FOREST,Biomes.BIRCH_FOREST),
+            MobCategory.CREATURE, ELISEY, 20, 1, 3);
+        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(Biomes.PLAINS,Biomes.SUNFLOWER_PLAINS,Biomes.FOREST,Biomes.FLOWER_FOREST,Biomes.BIRCH_FOREST,Biomes.TAIGA,Biomes.MEADOW,Biomes.SAVANNA,Biomes.SNOWY_PLAINS),
+            MobCategory.CREATURE, PUFF, 12, 2, 4);
         ServerPlayerEvents.COPY_FROM.register((old, next, alive) -> {
             for (String tag : old.getTags()) if (tag.startsWith("nadya.pet.")) next.addTag(tag);
         });
         ServerTickEvents.END_WORLD_TICK.register(level -> {
+            if(level.dimension()==Level.OVERWORLD&&level.getGameTime()%1200==0)spawnVillagePuff(level);
             for (ServerPlayer p : level.players()) {
                 if (p.isSleeping()) sleep(p);
                 else release(p);
@@ -59,6 +64,42 @@ public final class Pets {
         });
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
             (handler, server) -> release(handler.player));
+    }
+
+    static boolean eliseySpawnRules(EntityType<Elisey> type,ServerLevelAccessor level,EntitySpawnReason reason,BlockPos pos,RandomSource random){
+        // Passive natural surface spawn in daylight AND darkness; ON_GROUND still enforces physical placement.
+        return level.getBlockState(pos.below()).is(net.minecraft.tags.BlockTags.ANIMALS_SPAWNABLE_ON)
+            &&level.getFluidState(pos).isEmpty()&&level.getFluidState(pos.above()).isEmpty();
+    }
+    /** Natural village companion, no forced chunk load or unbounded village search. */
+    static boolean villagePuffCandidate(ServerLevel level,BlockPos feet){
+        int cx=feet.getX()>>4,cz=feet.getZ()>>4;
+        if(level.getChunkSource().getChunkNow(cx,cz)==null||!level.getWorldBorder().isWithinBounds(feet)||!level.isVillage(feet))return false;
+        var floor=level.getBlockState(feet.below());
+        boolean ground=floor.is(Blocks.GRASS_BLOCK)||floor.is(Blocks.DIRT_PATH)||floor.is(Blocks.COARSE_DIRT)||floor.is(Blocks.DIRT)||floor.is(Blocks.SAND)||floor.is(Blocks.GRAVEL)||floor.is(Blocks.SNOW_BLOCK);
+        return ground&&(floor.is(Blocks.DIRT_PATH)||floor.isFaceSturdy(level,feet.below(),Direction.UP))&&level.getBlockState(feet).isAir()&&level.getBlockState(feet.above()).isAir();
+    }
+    private static void spawnVillagePuff(ServerLevel level){
+        var players=level.players().stream().filter(p->p.isAlive()&&!p.isSpectator()&&level.isVillage(p.blockPosition())).toList();
+        if(players.isEmpty())return;
+        var p=players.get((int)Math.floorMod(level.getGameTime()/1200,players.size()));
+        if(level.getEntitiesOfClass(Puff.class,p.getBoundingBox().inflate(48),c->c.isAlive()&&!c.isTame()).size()>=2)return;
+        var random=level.getRandom();
+        for(int i=0;i<4;i++){
+            int dx=(random.nextBoolean()?1:-1)*(8+random.nextInt(17));
+            int dz=(random.nextBoolean()?1:-1)*(8+random.nextInt(17));
+            BlockPos horizontal=p.blockPosition().offset(dx,0,dz);
+            if(level.getChunkSource().getChunkNow(horizontal.getX()>>4,horizontal.getZ()>>4)==null)continue;
+            BlockPos feet=new BlockPos(horizontal.getX(),level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,horizontal.getX(),horizontal.getZ()),horizontal.getZ());
+            if(!villagePuffCandidate(level,feet))continue;
+            Puff puff=PUFF.create(level,EntitySpawnReason.NATURAL);
+            if(puff==null)return;
+            puff.snapTo(feet,random.nextFloat()*360,0);
+            if(!level.noCollision(puff))continue;
+            puff.finalizeSpawn(level,level.getCurrentDifficultyAt(feet),EntitySpawnReason.NATURAL,null);
+            level.addFreshEntity(puff);
+            return;
+        }
     }
 
     public static final class Elisey extends Cow {

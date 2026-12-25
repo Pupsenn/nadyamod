@@ -1,0 +1,148 @@
+{
+  "provenance": "13 owner-supplied recordings, transcoded to Ogg Vorbis; no external retrieval. Original files omitted. Rights retained by respective rightsholders; this manifest is not a license grant.",
+  "files": [
+    {
+      "asset": "nadyamod:records/judas",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/judas.ogg",
+      "sha256": "f8be7340b679f00a826524cbe1ba1af05479acf0ddc03f3741b7bec22ee57e66",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 250.253061,
+      "jukebox_seconds": 250.3,
+      "bytes": 2500034
+    },
+    {
+      "asset": "nadyamod:records/bad_romance",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/bad_romance.ogg",
+      "sha256": "7bb45c7fa37189277a7988f7da4ce5219344721db7cbf9f1e90e0039afe80bf4",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 307.644082,
+      "jukebox_seconds": 307.65,
+      "bytes": 3109598
+    },
+    {
+      "asset": "nadyamod:records/say_so",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/say_so.ogg",
+      "sha256": "8944ce736963f2745944593cac7d72c4d5d2b935441143db04988a6b5c9a2395",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 235.65932,
+      "jukebox_seconds": 235.7,
+      "bytes": 2391513
+    },
+    {
+      "asset": "nadyamod:records/red",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/red.ogg",
+      "sha256": "30464501111b228479e947fce59c3b188d7d44ab344951b45385b8477fca5c17",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 295.984762,
+      "jukebox_seconds": 296.0,
+      "bytes": 3035518
+    },
+    {
+      "asset": "nadyamod:records/blood",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/blood.ogg",
+      "sha256": "17525e8bcb5490d9f127859fa6e47ffd1d3193c96710393587d0bb22624b8ebf",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 284.029388,
+      "jukebox_seconds": 284.05,
+      "bytes": 3025919
+    },
+    {
+      "asset": "nadyamod:records/night",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/night.ogg",
+      "sha256": "182f53b53f9242ab1d6e0aaecf98a73064538fff958d5133a9f22a31addc3cc2",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 384.353719,
+      "jukebox_seconds": 384.4,
+      "bytes": 3840180
+    },
+    {
+      "asset": "nadyamod:records/dream",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/dream.ogg",
+      "sha256": "39258e6f76cfa140bdee7ab1ec9e78be9fc3ed572c7e222c1c6c179dac3b5ea8",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 226.835737,
+      "jukebox_seconds": 226.85,
+      "bytes": 2355155
+    },
+    {
+      "asset": "nadyamod:records/giraffes",
+      "file": "src/main/resources/assets/nadyamod/sounds/records/giraffes.ogg",
+      "sha256": "089ed7980c0b8d429e4053cd621279421fdbd822733a5f2e438b6af2b7b0a39a",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 326.240363,
+      "jukebox_seconds": 326.25,
+      "bytes": 3420189
+    },
+    {
+      "asset": "nadyamod:player/to_be_continued",
+      "file": "src/main/resources/assets/nadyamod/sounds/player/to_be_continued.ogg",
+      "sha256": "249758f1e756d57d738b973c46db3506d1e2038e854c5c040a2cbaca086e590f",
+      "format": "Ogg Vorbis",
+      "channels": 2,
+      "sample_rate": 44100,
+      "duration_seconds": 10.42576,
+      "jukebox_seconds": null,
+      "bytes": 154157
+    },
+    {
+      "asset": "nadyamod:villager/ambient_1",
+      "file": "src/main/resources/assets/nadyamod/sounds/villager/ambient_1.ogg",
+      "sha256": "588f82ee0489e427ac1357827affb5655f3b2ceae90e3f316014dfd624a4494a",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 48000,
+      "duration_seconds": 3.3,
+      "jukebox_seconds": null,
+      "bytes": 23710
+    },
+    {
+      "asset": "nadyamod:villager/ambient_2",
+      "file": "src/main/resources/assets/nadyamod/sounds/villager/ambient_2.ogg",
+      "sha256": "2e5be3b0d2845c861db7dcddfb3d3382f7b62d7c3fb4a0cd9a7371afe466fde5",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 48000,
+      "duration_seconds": 5.14,
+      "jukebox_seconds": null,
+      "bytes": 34549
+    },
+    {
+      "asset": "nadyamod:villager/ambient_3",
+      "file": "src/main/resources/assets/nadyamod/sounds/villager/ambient_3.ogg",
+      "sha256": "2730bb55f0042e5e23de51106ac3ece38f59fdbc9c02702de39bedc21110d188",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 48000,
+      "duration_seconds": 4.22,
+      "jukebox_seconds": null,
+      "bytes": 27933
+    },
+    {
+      "asset": "nadyamod:mge/golem",
+      "file": "src/main/resources/assets/nadyamod/sounds/mge/golem.ogg",
+      "sha256": "69f474c958348914136ae7c0f9b301e711a43263cdbb17afb9c25f05c91ac748",
+      "format": "Ogg Vorbis",
+      "channels": 1,
+      "sample_rate": 44100,
+      "duration_seconds": 16.26229,
+      "jukebox_seconds": null,
+      "bytes": 120559
+    }
+  ]
+}
