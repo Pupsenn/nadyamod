@@ -477,4 +477,106 @@ public final class NadyaIndependentChecks {
         t.succeed();
     }
 
+    @GameTest public void actualFinishedEmbroideryMetadataUsesGridAndServerAuthor(GameTestHelper t) {
+        var draft=new ItemStack(Core.item("embroidery"));var data=net.minecraft.core.component.DataComponents.CUSTOM_DATA;
+        var author=java.util.UUID.randomUUID();
+        verify(t,Embroidery.finishDesign(draft,"Untitled","Artist",author,12).isEmpty(),"Blank draft cannot be completed without actual stitches");
+        byte[] grid=new byte[256];grid[2]=1;grid[3]=16;grid[4]=17;grid[5]=-1;
+        net.minecraft.world.item.component.CustomData.update(data,draft,tag->{
+            tag.putByteArray("nadya_grid",grid);tag.putLong("nadya_work_ticks",80);
+            tag.putInt("nadya_stitches",256);tag.putInt("nadya_colors",16);tag.putByteArray("threads",new byte[16]);
+            tag.putString("arbitrary","must-not-survive");
+        });
+        String title="🧵".repeat(40);
+        var art=Embroidery.finishDesign(draft,title,"Artist",author,1234);
+        verify(t,art.is(Core.item("tapestry"))&&art.getCount()==1,"Valid draft creates a single art item");
+        var tag=art.get(data).copyTag();String saved=tag.getStringOr("nadya_title","");
+        verify(t,saved.codePointCount(0,saved.length())==32&&saved.equals("🧵".repeat(32)),"Unicode title limit preserves whole codepoints");
+        verify(t,tag.getStringOr("nadya_author","").equals("Artist")&&tag.getStringOr("nadya_author_id","").equals(author.toString()),"Actual server author name and UUID captured");
+        verify(t,tag.getIntOr("nadya_stitches",0)==2&&tag.getIntOr("nadya_colors",0)==2&&Embroidery.stitches(art)==2&&Embroidery.paletteSize(art)==2,"Derived valid cell and palette counts replace forged metadata");
+        verify(t,Embroidery.workTicks(art)==80&&tag.getLongOr("nadya_finished_at",0)==1234,"Server accumulated duration and completion timestamp retained");
+        verify(t,Embroidery.grid(art)[4]==0&&Embroidery.grid(art)[5]==0&&tag.getByteArray("threads").isEmpty()&&tag.getStringOr("arbitrary","").isEmpty(),"Invalid colors sanitized; reusable budgets and arbitrary components not exported");
+        verify(t,art.get(net.minecraft.core.component.DataComponents.LORE)!=null&&art.getHoverName().getString().endsWith(" — Artist"),"Finished art has visible metadata and author name");
+        verify(t,Embroidery.addWorkTicks(80,10)==90&&Embroidery.addWorkTicks(80,2)==82&&Embroidery.addWorkTicks(Long.MAX_VALUE-1,10)==Long.MAX_VALUE,"Normal/matcha work clocks and saturation exact");
+        verify(t,Embroidery.finishDesign(art,"not a draft","Artist",author,1234).isEmpty(),"Finished object cannot be finished again for duplication");
+        t.succeed();
+    }
+
+    @GameTest public void brewedOwnershipRequiresBothActualRecipeStagesAndOneCredit(GameTestHelper t) {
+        var p=t.makeMockServerPlayerInLevel();var q=t.makeMockServerPlayerInLevel();
+        var brew=t.getLevel().potionBrewing();
+        var water=net.minecraft.world.item.alchemy.PotionContents.createItemStack(net.minecraft.world.item.Items.POTION,net.minecraft.world.item.alchemy.Potions.WATER);
+        var milk=new ItemStack(Core.item("milk"));
+        var bases=java.util.List.of(water,milk,milk,water);
+        var first=java.util.List.of(net.minecraft.world.item.Items.KELP,net.minecraft.world.item.Items.COCOA_BEANS,net.minecraft.world.item.Items.SUGAR,net.minecraft.world.item.Items.PUFFERFISH);
+        var last=java.util.List.of(Core.item("raspberry"),net.minecraft.world.item.Items.SUGAR,net.minecraft.world.item.Items.SLIME_BALL,net.minecraft.world.item.Items.FERMENTED_SPIDER_EYE);
+        for(int i=0;i<4;i++){
+            var base=bases.get(i).copy();var ingredient1=new ItemStack(first.get(i));var ingredient2=new ItemStack(last.get(i));
+            var mid=brew.mix(ingredient1,base);
+            verify(t,!BrewAttribution.markOutput(base,ingredient1,mid,p.getUUID()),"Intermediate stage is not a finished personal brew");
+            var mixed=brew.mix(ingredient2,mid);
+            verify(t,!BrewAttribution.markOutput(mid,ingredient2,mixed,q.getUUID())&&!BrewAttribution.credit(q,mixed),"Mixed-owner final recipe cannot grant personal credit");
+            var result=brew.mix(ingredient2,mid);
+            verify(t,result.is(Core.item(Drinks.names.get(i))),"Actual vanilla brewing result matches drink "+i);
+            verify(t,BrewAttribution.markOutput(mid,ingredient2,result,p.getUUID()),"Both real stages use same owner");
+            verify(t,!BrewAttribution.credit(q,result)&&BrewAttribution.credit(p,result)&&!BrewAttribution.credit(p,result),"Wrong owner and replay rejected; rightful brew grants exactly one credit");
+            verify(t,!BrewAttribution.credit(p,new ItemStack(Core.item(Drinks.names.get(i)))),"Purchased/untagged drink cannot grant brewing credit");
+            if(i<3)verify(t,!NadyaMod.done(p,18),"No completion before four distinct owned drinks");
+        }
+        verify(t,NadyaMod.done(p,18)&&!NadyaMod.done(q,18),"Only owner of all four actual brewing chains earns achievement");
+        var inventory=new net.minecraft.world.SimpleContainer(4);
+        inventory.setItem(0,new ItemStack(Core.item("milk")));inventory.setItem(3,new ItemStack(net.minecraft.world.item.Items.SUGAR,2));
+        var before=BrewAttribution.snapshot(inventory);
+        verify(t,BrewAttribution.sameInputs(before,BrewAttribution.snapshot(inventory)),"Unchanged actual recipe inputs match");
+        inventory.getItem(3).shrink(1);
+        verify(t,!BrewAttribution.sameInputs(before,BrewAttribution.snapshot(inventory))&&before.get(3).getCount()==2,"Hopper/debit count change invalidates claim; snapshot immutable");
+        t.succeed();
+    }
+
+    @GameTest public void pendingBossSpawnPersistsAndConsumesExactlyOneTicket(GameTestHelper t) {
+        var p=t.makeMockServerPlayerInLevel();var q=t.makeMockServerPlayerInLevel();var next=t.makeMockServerPlayerInLevel();
+        var before=p.position();
+        try{
+            p.setPos(before.x+100000,before.y,before.z+100000);
+            // No loaded chunk may be forced just to fulfill the signed book.
+            verify(t,!p.level().hasChunkAt(p.blockPosition()),"Disposable test destination is unloaded");
+            BossSystem.summon(p);
+        }finally{p.setPos(before.x,before.y,before.z);}
+        verify(t,BossSystem.pendingSummons(p)==1&&BossSystem.pendingSummons(q)==0,"Failed actual spawn queues exactly one owner ticket");
+        verify(t,BossSystem.enqueueSummon(p)&&BossSystem.pendingSummons(p)==2,"Two independent signing requests are preserved");
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.invoker().copyFromPlayer(p,next,false);
+        verify(t,BossSystem.pendingSummons(next)==2,"Pending requests survive player respawn");
+        verify(t,BossSystem.completeSummon(next)&&BossSystem.pendingSummons(next)==1&&BossSystem.completeSummon(next)&&BossSystem.pendingSummons(next)==0,"Successful spawn consumes one pending request at a time");
+        verify(t,!BossSystem.completeSummon(next)&&BossSystem.pendingSummons(q)==0,"No repeat or another player's request consumed");
+        // Clear original disposable fixture requests before the next server tick.
+        BossSystem.completeSummon(p);BossSystem.completeSummon(p);
+        t.succeed();
+    }
+
+    @GameTest public void zipperSnapshotAndReplayWindowAreBoundedAndOwnerScoped(GameTestHelper t) {
+        var p=t.makeMockServerPlayerInLevel();var q=t.makeMockServerPlayerInLevel();
+        String dim=Stands.dimension(p);
+        var a=new net.minecraft.world.phys.Vec3(0,64,0);var b=new net.minecraft.world.phys.Vec3(4,64,0);
+        var wall=new BlockPos(2,64,0);
+        var door=new Stands.Zipper(dim,a,b,wall,true);
+        verify(t,Stands.zipperGeometry(door)&&door.equals(Stands.parseZipper(Stands.encodeZipper(door))),"Valid geometry and persistent roundtrip");
+        verify(t,Stands.zipperSide(door,a)==0&&Stands.zipperSide(door,b)==1&&Stands.zipperSide(door,new net.minecraft.world.phys.Vec3(100,64,0))==-1,"Only nearby two endpoints belong to zipper");
+        verify(t,!Stands.zipperGeometry(new Stands.Zipper(dim,a,new net.minecraft.world.phys.Vec3(20,64,0),wall,true)),"Unbounded traversal rejected");
+        verify(t,Stands.saveZipper(p,door)&&door.equals(Stands.getZipper(p))&&Stands.getZipper(q)==null,"One player's persistent zipper not shared with others");
+        Stands.clearZipper(p);verify(t,Stands.getZipper(p)==null,"Explicit removal clears marker");
+        var who=java.util.UUID.randomUUID();var other=java.util.UUID.randomUUID();
+        var tape=new java.util.ArrayList<Stands.ReplayFrame>();
+        for(int i=0;i<200;i++)tape.add(new Stands.ReplayFrame(who,i*5,a,0,0,0,a));
+        var anchor=tape.get(100);
+        tape.add(new Stands.ReplayFrame(other,anchor.tick(),a,0,0,0,b));
+        tape.add(new Stands.ReplayFrame(who,5000,a,0,0,0,b));
+        var replay=Stands.replayWindow(tape,anchor);
+        verify(t,!replay.isEmpty()&&replay.size()<=128&&replay.contains(anchor),"Bounded replay includes requested anchor");
+        for(int i=0;i<replay.size();i++){
+            verify(t,replay.get(i).player().equals(who)&&replay.get(i).tick()<5000,"Replay belongs to selected actor and excludes disconnected later session");
+            if(i>0)verify(t,replay.get(i).tick()>=replay.get(i-1).tick()&&replay.get(i).tick()-replay.get(i-1).tick()<=5,"Chronological contiguous playback");
+        }
+        t.succeed();
+    }
+
 }

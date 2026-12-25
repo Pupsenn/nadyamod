@@ -104,3 +104,16 @@ Before delivery: record test commit SHA, exact output per test, artifacts, and e
 Вторая итерация клиента: позднее получение повторного serial жеста не перезапускает анимацию; таймаут clear; позы 0–2 через remappable колесо, отмена, death/world swap; HUD active/cooldown; стена режет визуал stand; mouse drag новый stroke не соединяется со старым, repeated cell не шлёт пакет, Shift line. Эти визуальные сценарии требуют клиента или отдельного автоматизированного client harness.
 
 - GT-21 `drinksPersistDeadlineAndTeaTransitionUsesServerClock`: server-clock drink deadlines, alive/death copy, pending tea boost transition, poison removal and exact expiry.
+
+## Вторая приёмка и новые регрессии v3
+
+Подтверждён commit `77beb15eec1e99fd06e586729f21a6b74f83df80`, Actions run 51819161775/job160201795230: `build` 55s, isolated dedicated server 20s, все 22 required tests passed (21 модовый + 1 framework), 1017 package checks/0 failures, 8 отсутствующих лицензированных OGG. Artifact 17861302029, 781210 bytes, SHA-256 ZIP 2368b28c239fc680b17c8a71219dff11fb9f054b475c6680f49abb5564fcb4cc. Предыдущие три падения fix исключительно test fixture: vanilla mock был неизменно creative/non-spectator; фактический connected ServerPlayer и assert game mode разрешили все три без ослабления тестов.
+
+| ID | Проверка | Ожидается |
+|---|---|---|
+| GT-22 | actualFinishedEmbroideryMetadataUsesGridAndServerAuthor | Пустая не завершается; 256 ячеек/цвет 1–16, реальная метадата по grid, 32 Unicode codepoints, имя/UUID, время, title/lore, никаких переносимых thread bank/произвольных компонентов, finished нельзя завершить второй раз. |
+| GT-23 | brewedOwnershipRequiresBothActualRecipeStagesAndOneCredit | Четыре действительных vanilla brewing цепочки; одна стадия или разные owner не дают личную ачивку; rightful owner одноразовый; магазинный напиток не засчитывается, 18 только все четыре; changed count invalidates immutable snapshot. |
+| GT-24 | pendingBossSpawnPersistsAndConsumesExactlyOneTicket | Реальный spawn без loaded candidate не force-load; +1 persistent очередь, независимость, COPY_FROM, успешное потребление по одному и отказ повторного. |
+| GT-25 | zipperSnapshotAndReplayWindowAreBoundedAndOwnerScoped | Фактический codec roundtrip, bounded geometry, две близкие стороны, player-scoped marker, очистка; непрерывное chronological replay ≤128, anchor и один actor. |
+
+GT-22–25 пока не исполнены на точном v3 commit; `CLIENT-QA.md` отдельно описывает официальный Fabric 1.21.8 integrated client smoke (world creation, renderer fallback, actual key/input/server round trip, pixel HUD assertion, screens and screenshot artifacts). Снимки не заменяют проверку пользовательской геометрии, анимаций, оригинальных картин и лицензированной музыки.

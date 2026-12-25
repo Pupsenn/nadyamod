@@ -36,3 +36,21 @@ jobs:
         with:
           name: Artifacts
           path: build/libs/
+      - name: real client GameTest (software OpenGL / virtual display)
+        timeout-minutes: 8
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri; }
+          xvfb-run -a ./gradlew -PnadyaClientSmoke runClientGameTest --no-daemon --no-configuration-cache
+      - name: capture client smoke screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ClientSmokeEvidence
+          path: |
+            **/screenshots/nadya-client-*.png
+            run/**/logs/latest.log
+            run/**/crash-reports/*.txt
+            build/**/logs/latest.log
+          if-no-files-found: warn

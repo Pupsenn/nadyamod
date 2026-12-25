@@ -19,10 +19,7 @@ abstract class BrewingMixin {
     private void mix(ItemStack a,ItemStack b,CallbackInfoReturnable<ItemStack> c){
         String n=Drinks.result(b,a);
         if(n!=null){
-            ItemStack result=new ItemStack(Core.item(n));
-            if(java.util.Set.of("matcha","tea","bubble_tea","cocoa").contains(n))
-                net.minecraft.world.item.component.CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA,result,t->t.putBoolean("nadya_brewed",true));
-            c.setReturnValue(result);
+            c.setReturnValue(new ItemStack(Core.item(n)));
         }
     }
 }

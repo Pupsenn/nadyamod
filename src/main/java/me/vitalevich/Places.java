@@ -190,9 +190,11 @@ public final class Places {
             int kind=-1;
             for(int i=0;i<3;i++){int index=(cursor+i)%3;if(position(index)==null){kind=index;break;}}
             if(kind<0)return;cursor=(kind+1)%3;
+            for(int i=0;i<6&&position(kind)==null;i++)tryCandidate(l,kind,attempts[kind]++);
+        }
+        private void tryCandidate(ServerLevel l,int kind,int attempt){
             BlockPos spawn=l.getSharedSpawnPos();
             // Try a bounded ring of already loaded chunks; never generate remote terrain or replace buildings.
-            int attempt=attempts[kind]++;
             int radius=new int[]{5,12,24}[kind]+Math.floorMod(attempt/32,3);
             double angle=kind*2.1+Math.floorMod(attempt,32)*(Math.PI*2/32);
             int x=((spawn.getX()>>4)+(int)Math.round(radius*Math.cos(angle)))*16+8;

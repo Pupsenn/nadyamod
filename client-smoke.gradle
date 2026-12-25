@@ -1,0 +1,13 @@
+// Test-only source set, enabled explicitly by -PnadyaClientSmoke. Existing
+// runNadyaTest and production JAR stay unchanged when the property is absent.
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "nadyamod_client_test"
+        enableGameTests = false
+        enableClientGameTests = true
+        clearRunDirectory = true
+        username = "NadyaClientQA"
+        // Integrated singleplayer only: no dedicated-server EULA change needed.
+    }
+}

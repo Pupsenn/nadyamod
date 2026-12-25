@@ -5,6 +5,8 @@
   "mixins": [
     "EconomySigningMixin",
     "BrewingMixin",
+    "BrewMenuAttributionMixin",
+    "BrewStandAttributionMixin",
     "BottleMixin",
     "LiteraturePlayerMixin",
     "LiteratureTableMixin",

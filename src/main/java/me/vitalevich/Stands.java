@@ -109,20 +109,24 @@ public final class Stands {
  static final Map<ServerLevel,FastField> fastFields=new WeakHashMap<>();
  static final Map<ServerLevel,LinkedHashMap<BlockPos,Placed>> placed=new WeakHashMap<>();
  static final Map<ServerLevel,ArrayDeque<ReplayFrame>> replays=new WeakHashMap<>();
+ static final String ZIPPER_KEY="nadya.zipper.v1:";
+ static final int REPLAY_BREAK=4,REPLAY_PLACE=8,REPLAY_HIT=16,REPLAY_SPRINT=32,REPLAY_AIR=64;
+ static final int REPLAY_INTERVAL=5,REPLAY_LIMIT=4096,REPLAY_PLAYBACK_LIMIT=128;
  static final ThreadLocal<UUID> STAND_ATTACKER=new ThreadLocal<>();
  int cd,phase;
  UUID doorTarget,aggressor;
  long doorUntil,aggressorUntil;
  BlockPos route;
  long routeUntil;
- boolean replayAwarded;
+ boolean replayAwarded;long playbackStart,playbackOrigin;
  ArrayDeque<Broken> broken=new ArrayDeque<>();
  ArrayDeque<ReplayFrame> playback=new ArrayDeque<>();
  record Frame(long tick,String dimension,Vec3 pos,float hp,List<ItemStack> inventory){}
  record Placed(UUID owner,BlockState state){}
  record Broken(BlockPos pos,BlockState state,long tick){}
  record FrozenAnchor(Vec3 pos,Vec3 velocity,float yaw,float pitch){}
- record ReplayFrame(UUID player,long tick,Vec3 pos,int action,float yaw,float pitch){}
+ record ReplayFrame(UUID player,long tick,Vec3 pos,int action,float yaw,float pitch,Vec3 target){}
+ record Zipper(String dimension,Vec3 a,Vec3 b,BlockPos wall,boolean open){}
  static final class FreezeField {
   final UUID owner; final Vec3 center; final long until; boolean awarded;
   final LinkedHashMap<UUID,FrozenAnchor> anchors=new LinkedHashMap<>();
@@ -187,7 +191,7 @@ public final class Stands {
    d.register(root);
   });
   net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
-   for(String tag:old.getTags())if(tag.startsWith("ability")||tag.startsWith(COOLDOWN)||tag.startsWith(CURE_PENDING)||tag.startsWith(BOMB_PENDING)||(alive&&tag.startsWith(REWIND_CHECKPOINT))||tag.startsWith("cast")||tag.equals(V)||tag.equals(U))next.addTag(tag);
+   for(String tag:old.getTags())if(tag.startsWith("ability")||tag.startsWith(COOLDOWN)||tag.startsWith(CURE_PENDING)||tag.startsWith(BOMB_PENDING)||tag.startsWith(ZIPPER_KEY)||(alive&&tag.startsWith(REWIND_CHECKPOINT))||tag.startsWith("cast")||tag.equals(V)||tag.equals(U))next.addTag(tag);
   });
   ServerTickEvents.START_WORLD_TICK.register(Stands::freezeStart);
   ServerTickEvents.END_WORLD_TICK.register(l->{
@@ -198,6 +202,7 @@ public final class Stands {
   PlayerBlockBreakEvents.AFTER.register((world,player,pos,prior,be)->{
    if(!(player instanceof ServerPlayer p)||!(world instanceof ServerLevel l))return;
    var claims=placed.get(l);if(claims!=null)claims.remove(pos);
+   recordReplayAction(p,REPLAY_BREAK,Vec3.atCenterOf(pos));
    if(id(p)!=4||be!=null||prior.hasBlockEntity()||prior.isAir()||prior.getBlock().asItem()==Items.AIR)return;
    var st=state(p);st.broken.addLast(new Broken(pos.immutable(),prior,l.getGameTime()));
    while(st.broken.size()>128)st.broken.removeFirst();
@@ -211,6 +216,7 @@ public final class Stands {
    return !(e instanceof ServerPlayer p&&id(p)==1&&p.getTags().contains(ON)&&state(p).phase>0);
   });
   ServerLivingEntityEvents.AFTER_DAMAGE.register((e,d,a,b,c)->{
+   if(d.getEntity() instanceof ServerPlayer attacker&&b>0&&!c&&attacker!=e)recordReplayAction(attacker,REPLAY_HIT,e.position());
    if(e instanceof ServerPlayer p&&b>0&&!c&&p.getItemBySlot(EquipmentSlot.HEAD).is(Core.item("mask"))){
     p.setItemSlot(EquipmentSlot.HEAD,ItemStack.EMPTY);p.addTag(V);Core.win(p,121);
    }
@@ -240,7 +246,7 @@ public final class Stands {
     if(j==-1&&i>=0){
      CustomData.update(DataComponents.CUSTOM_DATA,x,t->t.putInt("power",i));
      x.set(DataComponents.CUSTOM_NAME,Component.literal(names[i]));
-     p.removeTag("ability"+i);p.removeTag(ON);if(i==3)clearRewind(p);state(p).clearTransient();visual(p,4);
+     p.removeTag("ability"+i);p.removeTag(ON);if(i==3)clearRewind(p);if(i==9)clearZipper(p);state(p).clearTransient();visual(p,4);
     }else if(j>=0&&j<15&&i<0){
      p.addTag("ability"+j);x.remove(DataComponents.CUSTOM_DATA);x.remove(DataComponents.CUSTOM_NAME);state(p).clearTransient();Core.win(p,120);
     }
@@ -270,20 +276,11 @@ public final class Stands {
   cd=remaining(p);
   if(phase>0)phase--;
   finishCure(p);
-  if(p.getTags().contains(ON)&&id(p)==10&&!playback.isEmpty()&&l.getGameTime()%10==0){
-   var f=playback.removeFirst();if(l.hasChunkAt(BlockPos.containing(f.pos))){
-    if(!replayAwarded){replayAwarded=true;recordCast(p,10,true);}
-    l.sendParticles(f.action==2?ParticleTypes.CRIT:f.action==1?ParticleTypes.CLOUD:ParticleTypes.END_ROD,
-      f.pos.x,f.pos.y+.7,f.pos.z,3,.12,.18,.12,0);
-    double yaw=Math.toRadians(f.yaw),pitch=Math.toRadians(f.pitch);
-    Vec3 direction=new Vec3(-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
-    Vec3 face=f.pos.add(0,f.action==1?1.2:1.55,0);
-    for(int segment=0;segment<=3;segment++){Vec3 point=face.add(direction.scale(segment*.25));l.sendParticles(ParticleTypes.END_ROD,point.x,point.y,point.z,1,0,0,0,0);}
-   }
-  }
+  if(p.getTags().contains(ON)&&id(p)==10&&!playback.isEmpty())replayTick(p);
   if(route!=null&&l.getGameTime()%10==0)routeTick(p);
   if(p.tickCount%20!=0)return;
   visual(p,0);
+  automaticStand(p);
   if(id(p)==3&&!p.isSpectator()&&!p.isPassenger())recordRewind(p);
   else if(id(p)!=3)clearRewind(p);
   int n=0;
@@ -486,6 +483,7 @@ public final class Stands {
   var map=placed.computeIfAbsent(l,x->new LinkedHashMap<>());var b=l.getBlockState(pos);
   map.remove(pos);if(b.isAir()||b.hasBlockEntity())return;
   map.put(pos.immutable(),new Placed(p.getUUID(),b));
+  recordReplayAction(p,REPLAY_PLACE,Vec3.atCenterOf(pos));
   while(map.size()>4096)map.remove(map.keySet().iterator().next());
  }
  static boolean mayChange(ServerPlayer p,BlockPos pos){
@@ -589,45 +587,112 @@ public final class Stands {
    }
   }
  }
+ static String encodeZipper(Zipper door){return ZIPPER_KEY+door.dimension+"|"+door.a.x+"|"+door.a.y+"|"+door.a.z+"|"+door.b.x+"|"+door.b.y+"|"+door.b.z+"|"+door.wall.getX()+"|"+door.wall.getY()+"|"+door.wall.getZ()+"|"+(door.open?"1":"0");}
+ static boolean finiteZipperPoint(Vec3 pos){return Double.isFinite(pos.x)&&Double.isFinite(pos.y)&&Double.isFinite(pos.z)&&Math.abs(pos.x)<=30_000_000&&Math.abs(pos.z)<=30_000_000&&Math.abs(pos.y)<2048;}
+ static boolean zipperGeometry(Zipper door){
+  if(door==null||door.dimension.isBlank()||!finiteZipperPoint(door.a)||!finiteZipperPoint(door.b))return false;
+  Vec3 delta=door.b.subtract(door.a);double dist=delta.lengthSqr();if(dist<1||dist>64||Math.abs(delta.y)>1.5)return false;
+  double dx=delta.x,dz=delta.z,length=dx*dx+dz*dz;if(length<1)return false;
+  double wx=door.wall.getX()+.5-door.a.x,wz=door.wall.getZ()+.5-door.a.z;
+  double along=(wx*dx+wz*dz)/length;
+  return along>.03&&along<.97&&Math.pow(wx-along*dx,2)+Math.pow(wz-along*dz,2)<=2.25&&door.wall.getY()+.5>=Math.min(door.a.y,door.b.y)&&door.wall.getY()+.5<=Math.max(door.a.y,door.b.y)+2.5;
+ }
+ static Zipper parseZipper(String tag){
+  if(tag==null||!tag.startsWith(ZIPPER_KEY)||tag.length()>400)return null;
+  try{String[] a=tag.substring(ZIPPER_KEY.length()).split("\\|",-1);if(a.length!=11||!List.of("0","1").contains(a[10]))return null;
+   var door=new Zipper(a[0],new Vec3(Double.parseDouble(a[1]),Double.parseDouble(a[2]),Double.parseDouble(a[3])),new Vec3(Double.parseDouble(a[4]),Double.parseDouble(a[5]),Double.parseDouble(a[6])),new BlockPos(Integer.parseInt(a[7]),Integer.parseInt(a[8]),Integer.parseInt(a[9])),a[10].equals("1"));
+   return zipperGeometry(door)?door:null;
+  }catch(NumberFormatException ignored){return null;}
+ }
+ static Zipper getZipper(ServerPlayer p){for(String tag:p.getTags()){Zipper door=parseZipper(tag);if(door!=null)return door;}return null;}
+ static void clearZipper(ServerPlayer p){p.getTags().removeIf(t->t.startsWith(ZIPPER_KEY));}
+ static boolean saveZipper(ServerPlayer p,Zipper door){if(!zipperGeometry(door))return false;clearZipper(p);return p.addTag(encodeZipper(door));}
+ static int zipperSide(Zipper door,Vec3 from){double a=door.a.distanceToSqr(from),b=door.b.distanceToSqr(from);return Math.min(a,b)>6.25?-1:a<=b?0:1;}
+ static boolean zipperValid(ServerPlayer p,Zipper door){
+  if(!zipperGeometry(door)||!dimension(p).equals(door.dimension)||!safePosition(p,door.a)||!safePosition(p,door.b)||!mayChange(p,door.wall))return false;
+  var l=p.level();if(l.getBlockState(door.wall).getCollisionShape(l,door.wall).isEmpty())return false;
+  Vec3 delta=door.b.subtract(door.a);int steps=(int)Math.ceil(Math.sqrt(delta.lengthSqr())*2);
+  boolean obstructed=false;for(int n=0;n<=steps;n++){
+   Vec3 sample=door.a.add(delta.scale((double)n/steps));BlockPos at=BlockPos.containing(sample);
+   if(!l.hasChunkAt(at)||!l.hasChunkAt(at.above())||!p.mayInteract(l,at)||!p.mayInteract(l,at.above()))return false;
+   if(!l.noCollision(p,p.getBoundingBox().move(sample.subtract(p.position()))))obstructed=true;
+  }return obstructed;
+ }
+ void showZipper(ServerPlayer p,Zipper door){var l=p.level();Vec3 center=Vec3.atCenterOf(door.wall);for(int n=-3;n<=3;n++)l.sendParticles(door.open?ParticleTypes.END_ROD:ParticleTypes.SMOKE,center.x,center.y+n*.23,center.z,1,0,0,0,0);}
+ boolean toggleZipper(ServerPlayer p){
+  Zipper door=getZipper(p);if(door==null||!dimension(p).equals(door.dimension)||zipperSide(door,p.position())<0||!zipperValid(p,door))return false;
+  var changed=new Zipper(door.dimension,door.a,door.b,door.wall,!door.open);if(!saveZipper(p,changed))return false;showZipper(p,changed);msg(p,changed.open?"Sticky Fingers: проход открыт.":"Sticky Fingers: проход закрыт.");return true;
+ }
+ boolean traverseZipper(ServerPlayer p,Zipper door){
+  if(!door.open||!zipperValid(p,door))return false;int side=zipperSide(door,p.position());if(side<0)return false;
+  Vec3 destination=side==0?door.b:door.a;if(destination.distanceToSqr(p.position())<1)return false;
+  showZipper(p,door);warp(p,destination);return true;
+ }
  boolean zipper(ServerPlayer p,HitResult hit){
+  Zipper existing=getZipper(p);
+  if(existing!=null&&dimension(p).equals(existing.dimension)&&zipperSide(existing,p.position())>=0){
+   if(!existing.open){msg(p,"Sticky Fingers: проход закрыт; X — открыть.");return false;}
+   if(traverseZipper(p,existing))return true;
+  }
   if(hit.getType()!=HitResult.Type.BLOCK||!(hit instanceof BlockHitResult block))return false;
-  var l=p.level();var start=block.getBlockPos();if(!mayChange(p,start)||l.getBlockState(start).getCollisionShape(l,start).isEmpty())return false;
-  Vec3 dir=p.getLookAngle();boolean wall=false;
+  var l=p.level();var start=block.getBlockPos();if(block.getDirection()==Direction.UP||block.getDirection()==Direction.DOWN||!mayChange(p,start)||l.getBlockState(start).getCollisionShape(l,start).isEmpty()||hit.getLocation().distanceToSqr(p.getEyePosition())>9)return false;
+  Direction through=block.getDirection().getOpposite();Vec3 dir=new Vec3(through.getStepX(),0,through.getStepZ());boolean wall=false;
   for(int i=1;i<=12;i++){
    var next=hit.getLocation().add(dir.scale(i*.5)).add(0,-p.getEyeHeight(),0);
    var pos=BlockPos.containing(next);if(!l.hasChunkAt(pos)||!p.mayInteract(l,pos))return false;
    if(!l.getBlockState(pos).getCollisionShape(l,pos).isEmpty()||!l.noCollision(p,p.getBoundingBox().move(next.subtract(p.position())))){wall=true;continue;}
    if(wall&&safePosition(p,next)){
-    l.sendParticles(ParticleTypes.END_ROD,hit.getLocation().x,hit.getLocation().y,hit.getLocation().z,12,.2,.6,.2,0);
-    warp(p,next);return true;
+    var door=new Zipper(dimension(p),p.position(),next,start,true);
+    if(!zipperValid(p,door)||!saveZipper(p,door))return false;
+    return traverseZipper(p,door);
    }
-  }
-  return false;
+  }return false;
+ }
+ static boolean replayNearby(ServerPlayer p){return p.isAlive()&&!p.isSpectator()&&p.level().players().stream().anyMatch(v->v!=p&&id(v)==10&&v.isAlive()&&!v.isSpectator()&&v.distanceToSqr(p)<=1024);}
+ static int observedAction(ServerPlayer p){return (p.isShiftKeyDown()?1:0)|(p.getAttackAnim(0f)>0?2:0)|(p.isSprinting()?REPLAY_SPRINT:0)|(!p.onGround()?REPLAY_AIR:0);}
+ static void pruneReplay(ArrayDeque<ReplayFrame> tape,long now){while(!tape.isEmpty()&&(now-tape.getFirst().tick>1200||tape.size()>REPLAY_LIMIT))tape.removeFirst();}
+ static void recordReplayAction(ServerPlayer p,int action,Vec3 target){
+  if(!replayNearby(p))return;var l=p.level();long now=l.getGameTime();var tape=replays.computeIfAbsent(l,x->new ArrayDeque<>());
+  tape.addLast(new ReplayFrame(p.getUUID(),now,p.position(),observedAction(p)|action,p.getYRot(),p.getXRot(),target));pruneReplay(tape,now);
  }
  static void recordReplay(ServerLevel l){
-  if(l.getGameTime()%10!=0)return;
-  var viewers=l.players().stream().filter(p->id(p)==10&&p.isAlive()).toList();if(viewers.isEmpty()){replays.remove(l);return;}
+  if(l.getGameTime()%REPLAY_INTERVAL!=0)return;
+  var viewers=l.players().stream().filter(p->id(p)==10&&p.isAlive()&&!p.isSpectator()).toList();if(viewers.isEmpty()){replays.remove(l);return;}
   var tape=replays.computeIfAbsent(l,x->new ArrayDeque<>());long now=l.getGameTime();
-  for(var p:l.players())if(p.isAlive()&&!p.isSpectator()&&viewers.stream().anyMatch(v->v!=p&&v.distanceToSqr(p)<=1024)){
-   int action=p.getAttackAnim(0f)>0?2:p.isShiftKeyDown()?1:0;
-   tape.addLast(new ReplayFrame(p.getUUID(),now,p.position(),action,p.getYRot(),p.getXRot()));
+  for(var p:l.players())if(p.isAlive()&&!p.isSpectator()&&viewers.stream().anyMatch(v->v!=p&&v.distanceToSqr(p)<=1024))tape.addLast(new ReplayFrame(p.getUUID(),now,p.position(),observedAction(p),p.getYRot(),p.getXRot(),null));
+  pruneReplay(tape,now);
+ }
+ void replayTick(ServerPlayer p){
+  var l=p.level();long elapsed=l.getGameTime()-playbackStart;int played=0;
+  while(!playback.isEmpty()&&played<8&&playback.getFirst().tick-playbackOrigin<=elapsed){
+   played++;var f=playback.removeFirst();if(!l.hasChunkAt(BlockPos.containing(f.pos)))continue;
+   if(!replayAwarded){replayAwarded=true;recordCast(p,10,true);}
+   l.sendParticles((f.action&2)!=0?ParticleTypes.CRIT:(f.action&1)!=0?ParticleTypes.CLOUD:ParticleTypes.END_ROD,f.pos.x,f.pos.y+.7,f.pos.z,3,.12,.18,.12,0);
+   double yaw=Math.toRadians(f.yaw),pitch=Math.toRadians(f.pitch);Vec3 direction=new Vec3(-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+   Vec3 face=f.pos.add(0,(f.action&1)!=0?1.2:1.55,0);
+   for(int segment=0;segment<=3;segment++){Vec3 point=face.add(direction.scale(segment*.25));l.sendParticles(ParticleTypes.END_ROD,point.x,point.y,point.z,1,0,0,0,0);}
+   if((f.action&REPLAY_SPRINT)!=0||(f.action&REPLAY_AIR)!=0)l.sendParticles(ParticleTypes.CLOUD,f.pos.x,f.pos.y+.1,f.pos.z,2,.15,.06,.15,0);
+   if(f.target!=null&&l.hasChunkAt(BlockPos.containing(f.target)))l.sendParticles((f.action&REPLAY_HIT)!=0?ParticleTypes.CRIT:(f.action&REPLAY_BREAK)!=0?ParticleTypes.SMOKE:ParticleTypes.END_ROD,f.target.x,f.target.y,f.target.z,7,.2,.2,.2,0);
   }
-  while(!tape.isEmpty()&&(now-tape.getFirst().tick>1200||tape.size()>2048))tape.removeFirst();
+ }
+ static List<ReplayFrame> replayWindow(Collection<ReplayFrame> tape,ReplayFrame anchor){
+  var same=tape.stream().filter(f->f.player.equals(anchor.player)&&f.tick>=anchor.tick-100&&f.tick<=anchor.tick+100).toList();
+  int pivot=same.lastIndexOf(anchor);if(pivot<0)return List.of();int left=pivot,right=pivot;
+  while(right-left+1<REPLAY_PLAYBACK_LIMIT){
+   boolean before=left>0&&same.get(left).tick-same.get(left-1).tick<=REPLAY_INTERVAL;
+   boolean after=right+1<same.size()&&same.get(right+1).tick-same.get(right).tick<=REPLAY_INTERVAL;
+   if(!before&&!after)break;
+   long back=before?anchor.tick-same.get(left-1).tick:Long.MAX_VALUE,forward=after?same.get(right+1).tick-anchor.tick:Long.MAX_VALUE;
+   if(before&&(!after||back<forward||(back==forward&&pivot-left<=right-pivot)))left--;else right++;
+  }return List.copyOf(same.subList(left,right+1));
  }
  boolean replay(ServerPlayer p,Vec3 place){
   var tape=replays.get(p.level());if(tape==null)return false;
-  var candidates=tape.stream().filter(f->!f.player.equals(p.getUUID())&&f.pos.distanceToSqr(place)<=64).toList();
-  if(candidates.isEmpty())return false;
+  var candidates=tape.stream().filter(f->!f.player.equals(p.getUUID())&&f.pos.distanceToSqr(place)<=64).toList();if(candidates.isEmpty())return false;
   ReplayFrame anchor=candidates.getLast();UUID who=anchor.player;playback.clear();replayAwarded=false;
-  // Replay the continuous recorded timeline around the requested location, not
-  // disconnected visits to it. Only the original nearby sampled track is stored.
-  long start=anchor.tick-100,end=anchor.tick+100;
-  long preceding=Long.MIN_VALUE;
-  for(var f:tape)if(f.player.equals(who)&&f.tick>=start&&f.tick<=end&&playback.size()<21){
-   if(preceding!=Long.MIN_VALUE&&f.tick-preceding>10){if(f.tick>anchor.tick)break;playback.clear();}
-   playback.addLast(f);preceding=f.tick;
-  }
-  msg(p,"Moody Blues: воспроизведение "+playback.size()+" исторических кадров игрока, движения и действия отмечены частицами.");return !playback.isEmpty();
+  playback.addAll(replayWindow(tape,anchor));
+  if(playback.isEmpty())return false;playbackStart=p.level().getGameTime();playbackOrigin=playback.getFirst().tick;
+  msg(p,"Moody Blues: воспроизведение "+playback.size()+" исторических кадров игрока, движения и действия отмечены частицами.");return true;
  }
  boolean locate(ServerPlayer p,String target){
   if(!activePower(p,11)||remaining(p)>0||!p.isHolding(Core.item("phone")))return false;var l=p.level();BlockPos pos=null;
@@ -657,10 +722,20 @@ public final class Stands {
   }
   p.displayClientMessage(Component.literal("Paisley Park: "+(int)to.length()+" блоков • "+route.toShortString()),true);
  }
+ void automaticStand(ServerPlayer p){
+  if(remaining(p)>0)return;
+  if(activePower(p,12)&&harvest(p))award(p,12,false);
+  else if(activePower(p,14)&&calamity(p))award(p,14,true);
+ }
  boolean harvest(ServerPlayer p){
-  int before=Core.balance(p);boolean collected=false;
-  for(var e:p.level().getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(24),x->!x.hasPickUpDelay())){
-   int count=e.getItem().getCount();e.playerTouch(p);if(e.isRemoved()||e.getItem().getCount()<count)collected=true;
+  int before=Core.balance(p);boolean collected=false;var l=p.level();
+  var candidates=l.getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(24),x->!x.isRemoved()&&!x.hasPickUpDelay()&&x.distanceToSqr(p)<=576).stream()
+    .sorted(Comparator.comparingInt((ItemEntity item)->item.getItem().is(Core.item("money"))?0:1).thenComparingDouble(item->item.distanceToSqr(p))).limit(64).toList();
+  // Use native pickup semantics: item ownership reservation, inventory capacity
+  // and pickup delay remain authoritative. Never move or discard denied drops.
+  for(var e:candidates){
+   if(e.isRemoved()||e.hasPickUpDelay())continue;int count=e.getItem().getCount();Vec3 pos=e.position();e.playerTouch(p);
+   if(e.isRemoved()||e.getItem().getCount()<count){collected=true;l.sendParticles(ParticleTypes.END_ROD,pos.x,pos.y+.25,pos.z,2,.15,.15,.15,0);}
   }
   if(Core.balance(p)>before)Core.win(p,140);return collected;
  }
@@ -682,9 +757,9 @@ public final class Stands {
  }
  boolean calamity(ServerPlayer p){
   var l=p.level();var targets=new LinkedHashSet<LivingEntity>();
-  for(var m:l.getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(20),m->m.getTarget()==p))targets.add(m);
+  for(var m:l.getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(20),m->m.getTarget()==p&&m.isAlive()&&m.distanceToSqr(p)<=400).stream().sorted(Comparator.comparingDouble(m->m.distanceToSqr(p))).limit(16).toList())targets.add(m);
   if(aggressor!=null&&clock(p)<aggressorUntil&&l.getEntity(aggressor) instanceof LivingEntity a&&a.distanceToSqr(p)<=400)targets.add(a);
-  boolean hurt=false;for(var t:targets){
+  boolean hurt=false;for(var t:targets.stream().sorted(Comparator.comparingDouble(t->t.distanceToSqr(p))).limit(16).toList()){
    // Distinct server-side outcomes with no block destruction or real falling
    // blocks: a stumbling accident, a brief burning accident, or direct impact.
    int incident=l.random.nextInt(3);float damage=incident==0?8:incident==1?10:14;
@@ -713,6 +788,7 @@ public final class Stands {
    Core.sound(p,"stand.summon");visual(p,dismissed?4:1);return;
   }
   cd=remaining(p);boolean extra=op.equals("extra");
+  if(i==9&&extra&&p.getTags().contains(ON)){if(!toggleZipper(p))msg(p,"Sticky Fingers: рядом нет доступного прохода.");return;}
   if(!p.getTags().contains(ON)||cd>0||(!extra&&!op.equals("use"))||i==3){
    msg(p,names[i]+" • "+(p.getTags().contains(ON)?"активен":"отозван")+" • "+((cd+19)/20)+" с");return;
   }

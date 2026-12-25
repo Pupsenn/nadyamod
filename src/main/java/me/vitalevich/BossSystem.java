@@ -100,6 +100,7 @@ public final class BossSystem {
             if(a!=null)a.bar.removeAllPlayers();
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server->{active.values().forEach(b->b.bar.removeAllPlayers());active.clear();sick.clear();engaged.clear();pendingHits.clear();frogRains.clear();giants.clear();});
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->setPending(next,pendingSummons(old)));
         ServerTickEvents.END_WORLD_TICK.register(BossSystem::tick);
         UseEntityCallback.EVENT.register((p,l,h,e,r)->{
             if(e.getTags().contains(BOAR)&&p.getItemInHand(h).is(Items.SUNFLOWER)){
@@ -161,11 +162,25 @@ public final class BossSystem {
             pendingHits.remove(e);
         });
     }
-    public static void summon(ServerPlayer p){spawn(p,true);}
-    static void spawn(ServerPlayer p,boolean k){
+    private static final String PENDING_SUMMON="nadya.summon.pending:";
+    static int pendingSummons(ServerPlayer p){
+        for(String tag:p.getTags())if(tag.startsWith(PENDING_SUMMON))try{return Math.max(0,Integer.parseInt(tag.substring(PENDING_SUMMON.length())));}catch(NumberFormatException ignored){}
+        return 0;
+    }
+    private static boolean setPending(ServerPlayer p,int n){
+        p.getTags().removeIf(t->t.startsWith(PENDING_SUMMON));return n<=0||p.addTag(PENDING_SUMMON+n);
+    }
+    static boolean enqueueSummon(ServerPlayer p){int n=pendingSummons(p);return n<Integer.MAX_VALUE&&setPending(p,n+1);}
+    static boolean completeSummon(ServerPlayer p){int n=pendingSummons(p);return n>0&&setPending(p,n-1);}
+    public static void summon(ServerPlayer p){
+        if(spawn(p,true))return;
+        if(enqueueSummon(p))p.sendSystemMessage(Component.literal("Каралюнец появится, когда поблизости будет безопасное свободное место."));
+        else p.sendSystemMessage(Component.literal("Не удалось записать отложенный призыв Каралюнца."));
+    }
+    static boolean spawn(ServerPlayer p,boolean k){
         var l=p.level();
         Mob m=k?EntityType.VILLAGER.create(l,EntitySpawnReason.EVENT):EntityType.GOAT.create(l,EntitySpawnReason.EVENT);
-        if(m==null)return;
+        if(m==null)return false;
         m.setNoAi(true);
         m.setPersistenceRequired();
         m.addTag(k?K:BOAR);
@@ -182,8 +197,8 @@ public final class BossSystem {
             m.snapTo(pos,0,0);
             if(m.distanceTo(p)>4&&l.noCollision(m)&&!l.getBlockState(pos.below()).isAir()&&l.getFluidState(pos).isEmpty()){found=true;break;}
         }
-        if(found&&l.addFreshEntity(m))p.sendSystemMessage(Component.literal("§5ゴゴゴゴ"));
-        else if(k)p.sendSystemMessage(Component.literal("Каралюнец не смог появиться: подпишите книгу на свободной площадке."));
+        if(!found||!l.addFreshEntity(m))return false;
+        p.sendSystemMessage(Component.literal("§5ゴゴゴゴ"));return true;
     }
     private record FrogRain(ServerLevel level,Vec3 center,long expires){}
     private static final List<FrogRain> frogRains=new ArrayList<>();
@@ -204,6 +219,11 @@ public final class BossSystem {
         for(var p:l.players()){
             if(!p.isAlive()||p.isSpectator())continue;
             if(p.onGround()&&p.fallDistance==0&&p.getDeltaMovement().y<=0)p.removeTag("nadya_launched");
+            // Retry at most one previously signed book per second, never load new chunks or require another signature.
+            if(l.getGameTime()%20==0){
+                if(pendingSummons(p)>0&&!Stands.frozen(p)&&spawn(p,true))completeSummon(p);
+                if(frogsNear(p)&&l.canSeeSky(p.blockPosition()))Core.win(p,149);
+            }
             if(cortisol(p)>=100){
                 p.addEffect(new MobEffectInstance(MobEffects.NAUSEA,100));
                 if(sick.merge(p,1,Integer::sum)%200==0){
@@ -238,9 +258,10 @@ public final class BossSystem {
         for(var p:List.copyOf(bar.getPlayers()))if(p.level()!=l||p.distanceTo(m)>36||!p.isAlive())bar.removePlayer(p);
         for(var p:l.players())if(p.isAlive()&&!p.isSpectator()&&p.distanceTo(m)<32&&!bar.getPlayers().contains(p)){
             bar.addPlayer(p);
-            Core.win(p,k?78:68);
+            if(p.hasLineOfSight(m))Core.win(p,k?78:68);
             if(k&&cortisol(p)>=100)addFightFlag(m,p.getUUID(),MAX_REACHED);
         }
+        if(l.getGameTime()%20==0)for(var p:bar.getPlayers())if(p.hasLineOfSight(m))Core.win(p,k?78:68);
         if(k)for(var papa:l.getEntitiesOfClass(Mob.class,m.getBoundingBox().inflate(10),x->x.getTags().contains("nadya_papa"))){
             var scale=papa.getAttribute(Attributes.SCALE);
             double old=scale.getBaseValue();

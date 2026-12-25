@@ -39,6 +39,7 @@ public final class NadyaModClient implements ClientModInitializer {
 
     public void onInitializeClient(){
         EconomyClient.init();
+        ShopPresentation.init();
         EmbroideryClient.init();
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(me.vitalevich.StandArtifacts.BALL,net.minecraft.client.renderer.entity.ThrownItemRenderer::new);
         PetsClient.init();

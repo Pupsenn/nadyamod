@@ -98,3 +98,7 @@ loom {
         }
     }
 }
+
+if (providers.gradleProperty('nadyaClientSmoke').isPresent()) {
+    apply from: 'client-smoke.gradle'
+}

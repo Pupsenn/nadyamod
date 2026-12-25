@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "nadyamod_client_test",
+  "version": "1.0.0",
+  "name": "NadyaMod Client Acceptance Tests",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["me.vitalevich.client.NadyaClientSmoke"]
+  },
+  "depends": { "nadyamod": "*", "fabric-api": "*" }
+}

@@ -1,6 +1,8 @@
 package me.vitalevich.client;
 
 import me.vitalevich.Economy;
+import me.vitalevich.Core;
+import me.vitalevich.client.geo.GeoRuntime;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
@@ -17,7 +19,7 @@ public class EconomyClient {
     }
     static class Phone extends Screen {
         Economy.Account a;
-        boolean app;
+        boolean app,navigation,lastPaisley;
         int asset,x,y;
         EditBox amount;
         Phone(Economy.Account a){super(Component.literal("Телефон"));this.a=a;asset=a.asset;}
@@ -30,10 +32,41 @@ public class EconomyClient {
             if(d!=0&&(a.stake>0||amount.getValue().isEmpty()))return;
             minecraft.getConnection().sendCommand("nadyabet "+d*(asset+1)+" "+(d==0?"0":amount.getValue()));
         }
+        boolean paisley(){
+            if(minecraft==null||minecraft.player==null||!minecraft.player.isHolding(Core.item("phone")))return false;
+            var stand=GeoRuntime.localVisual(minecraft.player.getId());
+            return stand!=null&&stand.standId()==11&&stand.action()!=4;
+        }
+        void locate(String target){
+            if(!paisley()||minecraft.getConnection()==null)return;
+            // Fixed destination list; server independently validates stand, phone and cooldown.
+            minecraft.getConnection().sendCommand("stand locate "+target);
+            onClose();
+        }
+        @Override public void tick(){
+            if(minecraft.player==null||!minecraft.player.isHolding(Core.item("phone"))){onClose();return;}
+            boolean active=paisley();
+            if(!app&&active!=lastPaisley){
+                if(!active)navigation=false;
+                rebuildWidgets();
+            }
+        }
         protected void init(){
             x=width/2-115;y=height/2-106;
+            lastPaisley=paisley();
             if(!app){
+                if(navigation&&lastPaisley){
+                    button("Деревня",20,42,190,()->locate("village"));
+                    button("Тейку",20,63,190,()->locate("teiku"));
+                    button("Додо Пицца",20,84,190,()->locate("dodo"));
+                    button("Клуб",20,105,190,()->locate("club"));
+                    button("Предмет (левая рука)",20,126,190,()->locate("item"));
+                    button("← Назад",20,168,190,()->{navigation=false;rebuildWidgets();});
+                    return;
+                }
+                navigation=false;
                 button("Бинарные опционы",20,80,190,()->{app=true;bet(0);rebuildWidgets();});
+                if(lastPaisley)button("Paisley Park · Навигация",20,102,190,()->{navigation=true;rebuildWidgets();});
                 return;
             }
             for(int i=0;i<5;i++){
@@ -55,7 +88,14 @@ public class EconomyClient {
         public void render(GuiGraphics g,int mx,int my,float t){
             super.render(g,mx,my,t);
             line(g,"От Самого настоящего андерграунда",197);
-            if(!app)return;
+            if(!app){
+                if(navigation&&lastPaisley){
+                    line(g,"Paisley Park · Выбрать цель",18);
+                    line(g,"Предмет: фильтр по левой руке",148);
+                    line(g,"Пустая рука — ближайший предмет",158);
+                }
+                return;
+            }
             line(g,Economy.ASSETS[asset]+"   Баланс "+a.cash+"   Итог "+a.net,3);
             g.fill(x,y+36,x+230,y+80,0xff121927);
             for(int i=0;i<230;i++){

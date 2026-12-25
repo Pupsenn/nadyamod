@@ -78,7 +78,9 @@ public final class NadyaMoments {
                 }
             }
         });
-        ServerLivingEntityEvents.AFTER_DEATH.register((e,d)->{if(e instanceof ServerPlayer p)Core.win(p,151);});
+        ServerLivingEntityEvents.AFTER_DEATH.register((e,d)->{
+            if(e instanceof ServerPlayer p&&!p.level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DO_IMMEDIATE_RESPAWN)&&ServerPlayNetworking.canSend(p,Reaction.TYPE))Core.win(p,151);
+        });
         net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
             for(String tag:old.getTags())if(tag.startsWith("nadya.joseph."))next.addTag(tag);
         });
