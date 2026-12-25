@@ -579,4 +579,85 @@ public final class NadyaIndependentChecks {
         t.succeed();
     }
 
+
+    @GameTest public void teikuGuideIsOneTimeAndTracksRealSite(GameTestHelper t) {
+        var p=t.makeMockServerPlayerInLevel(); var q=t.makeMockServerPlayerInLevel();
+        var ordinary=new ItemStack(net.minecraft.world.item.Items.COMPASS);
+        p.getInventory().setItem(1,ordinary);
+        Places.grantGuide(p,null); Places.grantGuide(p,null);
+        verify(t,p.getInventory().countItem(net.minecraft.world.item.Items.COMPASS)==2,"Only one marked guide, normal compass retained");
+        ItemStack guide=ItemStack.EMPTY;
+        for(int i=0;i<p.getInventory().getContainerSize();i++)if(Places.isGuide(p.getInventory().getItem(i)))guide=p.getInventory().getItem(i);
+        var tracker=guide.get(net.minecraft.core.component.DataComponents.LODESTONE_TRACKER);
+        verify(t,tracker!=null&&tracker.target().isEmpty()&&!tracker.tracked(),"Pending guide has no fake spawn target");
+        BlockPos target=new BlockPos(-351,72,905);
+        Places.refreshGuides(p,target);
+        tracker=guide.get(net.minecraft.core.component.DataComponents.LODESTONE_TRACKER);
+        verify(t,tracker!=null&&tracker.target().orElseThrow().equals(net.minecraft.core.GlobalPos.of(net.minecraft.world.level.Level.OVERWORLD,target))&&!tracker.tracked(),"Guide binds exact real site without lodestone");
+        verify(t,ordinary.get(net.minecraft.core.component.DataComponents.LODESTONE_TRACKER)==null&&!Places.isGuide(ordinary),"Ordinary compass untouched");
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.invoker().copyFromPlayer(p,q,false);
+        Places.grantGuide(q,target);
+        verify(t,q.getInventory().countItem(net.minecraft.world.item.Items.COMPASS)==0,"Respawn without old inventory never regrants");
+        var other=t.makeMockServerPlayerInLevel();Places.grantGuide(other,target);
+        verify(t,other.getInventory().countItem(net.minecraft.world.item.Items.COMPASS)==1,"Separate player receives own guide");
+        t.succeed();
+    }
+    @GameTest public void teikuCandidateRingsAndOldSavedSitesAreStable(GameTestHelper t) {
+        var spawn=new BlockPos(-37,81,63);var seen=new java.util.HashSet<BlockPos>();
+        for(int n=0;n<224;n++){
+            var pos=Places.Sites.candidate(spawn,0,n);
+            verify(t,seen.add(pos),"No repeated Teiku candidates within complete search");
+            int ring=Math.max(Math.abs((pos.getX()>>4)-(spawn.getX()>>4)),Math.abs((pos.getZ()>>4)-(spawn.getZ()>>4)));
+            verify(t,ring>=1&&ring<=7&&Math.floorMod(pos.getX(),16)==8&&Math.floorMod(pos.getZ(),16)==8,"Candidates center bounded loaded chunk footprint");
+            if(n<120)verify(t,ring<=5,"First five rings prioritized");
+        }
+        verify(t,Places.Sites.candidate(spawn,0,224).equals(Places.Sites.candidate(spawn,0,0)),"Bounded deterministic cycle");
+        var old=new BlockPos(900,65,-600);var dodo=new BlockPos(-200,75,400);
+        var sites=new Places.Sites(java.util.List.of(old.asLong(),dodo.asLong()));
+        sites.generate(t.getLevel());
+        verify(t,old.equals(sites.position(0))&&dodo.equals(sites.position(1)),"Old save coordinates never relocated by generation");
+        t.succeed();
+    }
+
+    @GameTest public void actualTravelCommandsRejectMissingAndUnsafeSites(GameTestHelper t) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var p=modePlayer(t,GameType.SURVIVAL);var l=t.getLevel();
+        var sites=l.getServer().overworld().getDataStorage().computeIfAbsent(Places.Sites.TYPE);
+        var backup=new java.util.ArrayList<Long>(sites.positions);
+        var dispatch=p.getServer().getCommands().getDispatcher();
+        var base=t.absolutePos(new BlockPos(2,2,1));var roof=base.above(5);
+        var oldRoof=l.getBlockState(roof);
+        try{
+            sites.positions.set(0,Long.MIN_VALUE);sites.positions.set(1,Long.MIN_VALUE);
+            var before=p.position();
+            verify(t,dispatch.execute("nadya tp teiku",p.createCommandSourceStack())==0&&before.equals(p.position()),"Missing Teiku cannot teleport");
+            verify(t,dispatch.execute("nadya tp dodo",p.createCommandSourceStack())==0&&before.equals(p.position()),"Missing Dodo cannot teleport");
+            sites.positions.set(0,base.asLong());sites.positions.set(1,base.asLong());
+            t.setBlock(2,2,1,Blocks.STONE);
+            verify(t,dispatch.execute("nadya tp teiku",p.createCommandSourceStack())==0&&before.equals(p.position()),"Damaged site cannot teleport");
+            t.setBlock(2,2,1,Blocks.BIRCH_PLANKS);l.setBlock(roof,Blocks.LIME_CONCRETE.defaultBlockState(),3);
+            // Single verified interior destination. No other candidate within fixture uses a birch floor.
+            var feet=base.offset(0,1,2);
+            l.setBlock(feet.below(),Blocks.BIRCH_PLANKS.defaultBlockState(),3);
+            l.setBlock(feet,Blocks.STONE.defaultBlockState(),3);l.setBlock(base.above(),Blocks.STONE.defaultBlockState(),3);
+            verify(t,dispatch.execute("nadya tp teiku",p.createCommandSourceStack())==0&&before.equals(p.position()),"Existing but fully blocked site cannot teleport");
+            l.setBlock(feet,Blocks.AIR.defaultBlockState(),3);l.setBlock(feet.above(),Blocks.AIR.defaultBlockState(),3);
+            verify(t,dispatch.execute("nadya tp teiku",p.createCommandSourceStack())==1,"Teiku command succeeds at safe existing saved site");
+            verify(t,p.blockPosition().equals(feet),"Player moved to verified interior point");
+            l.setBlock(roof,Blocks.ORANGE_CONCRETE.defaultBlockState(),3);
+            verify(t,dispatch.execute("nadya tp dodo",p.createCommandSourceStack())==1&&p.blockPosition().equals(feet),"Dodo uses same safe validation and actual dispatcher");
+            setMode(t,p,GameType.SPECTATOR);before=p.position();
+            verify(t,dispatch.execute("nadya tp dodo",p.createCommandSourceStack())==0&&before.equals(p.position()),"Spectator refused without movement");
+        }finally{sites.positions.clear();sites.positions.addAll(backup);l.setBlock(roof,oldRoof,3);}
+        t.succeed();
+    }
+
+    @GameTest public void actualRaspberryFeatureIsRegisteredInElevenBiomes(GameTestHelper t) {
+        var registry=t.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME);
+        var feature=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.PLACED_FEATURE,Core.id("raspberries"));
+        var yes=java.util.List.of(net.minecraft.world.level.biome.Biomes.PLAINS,net.minecraft.world.level.biome.Biomes.SUNFLOWER_PLAINS,net.minecraft.world.level.biome.Biomes.FOREST,net.minecraft.world.level.biome.Biomes.FLOWER_FOREST,net.minecraft.world.level.biome.Biomes.BIRCH_FOREST,net.minecraft.world.level.biome.Biomes.OLD_GROWTH_BIRCH_FOREST,net.minecraft.world.level.biome.Biomes.DARK_FOREST,net.minecraft.world.level.biome.Biomes.MEADOW,net.minecraft.world.level.biome.Biomes.TAIGA,net.minecraft.world.level.biome.Biomes.OLD_GROWTH_PINE_TAIGA,net.minecraft.world.level.biome.Biomes.OLD_GROWTH_SPRUCE_TAIGA);
+        var no=java.util.List.of(net.minecraft.world.level.biome.Biomes.DESERT,net.minecraft.world.level.biome.Biomes.OCEAN,net.minecraft.world.level.biome.Biomes.NETHER_WASTES,net.minecraft.world.level.biome.Biomes.THE_END);
+        for(var biome:yes)verify(t,registry.getOrThrow(biome).value().getGenerationSettings().features().stream().flatMap(s->s.stream()).anyMatch(holder->holder.is(feature)),"Real registered raspberry feature: "+biome.location());
+        for(var biome:no)verify(t,registry.getOrThrow(biome).value().getGenerationSettings().features().stream().flatMap(s->s.stream()).noneMatch(holder->holder.is(feature)),"No raspberries in ineligible biome: "+biome.location());
+        t.succeed();
+    }
 }

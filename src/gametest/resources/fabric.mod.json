@@ -7,7 +7,8 @@
   "entrypoints": {
     "fabric-client-gametest": [
       "me.vitalevich.client.NadyaClientSmoke",
-      "me.vitalevich.client.geo.NadyaAssetSmoke"
+      "me.vitalevich.client.geo.NadyaAssetSmoke",
+      "me.vitalevich.NadyaNavigationSmoke"
     ]
   },
   "depends": {

@@ -4,6 +4,16 @@ import com.mojang.serialization.Codec;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.LodestoneTracker;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import java.util.Optional;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.network.codec.*;
@@ -44,13 +54,90 @@ public final class Places {
         public static final Type<ShopVisual> TYPE=new Type<>(Core.id("shop_visual"));
         @Override public Type<ShopVisual> type(){return TYPE;}
     }
+    private static final String GUIDE="nadya_teiku_compass", GUIDED="nadya_teiku_compass_granted";
+    static ItemStack guide(BlockPos target){
+        ItemStack compass=new ItemStack(Items.COMPASS);
+        CustomData.update(DataComponents.CUSTOM_DATA,compass,t->t.putBoolean(GUIDE,true));
+        compass.set(DataComponents.CUSTOM_NAME,Component.literal("Компас Тейку"));
+        refreshGuide(compass,target);
+        return compass;
+    }
+    static boolean isGuide(ItemStack stack){return stack.is(Items.COMPASS)&&stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getBooleanOr(GUIDE,false);}
+    static void refreshGuide(ItemStack compass,BlockPos target){
+        if(!isGuide(compass))return;
+        var tracker=new LodestoneTracker(Optional.ofNullable(target).map(p->GlobalPos.of(Level.OVERWORLD,p)),false);
+        if(!tracker.equals(compass.get(DataComponents.LODESTONE_TRACKER)))compass.set(DataComponents.LODESTONE_TRACKER,tracker);
+    }
+    static void grantGuide(ServerPlayer p,BlockPos target){
+        if(!p.addTag(GUIDED))return;
+        ItemStack compass=guide(target);
+        p.getInventory().add(compass);
+        if(!compass.isEmpty())p.drop(compass,false,true);
+        p.sendSystemMessage(Component.literal(target==null?"Компас Тейку получен. Идёт поиск места рядом со спавном; стрелка привяжется, когда Тейку будет построен.":"Компас Тейку указывает на кафе в Верхнем мире."));
+    }
+    static void refreshGuides(ServerPlayer p,BlockPos target){
+        for(int i=0;i<p.getInventory().getContainerSize();i++){
+            var stack=p.getInventory().getItem(i);
+            if(!isGuide(stack))continue;
+            var old=stack.get(DataComponents.LODESTONE_TRACKER);
+            refreshGuide(stack,target);
+            if(!java.util.Objects.equals(old,stack.get(DataComponents.LODESTONE_TRACKER))){
+                p.getInventory().setChanged();
+                if(target!=null)p.sendSystemMessage(Component.literal("Тейку найден! Компас теперь указывает на кафе."));
+            }
+        }
+    }
+    static BlockPos safeArrival(ServerPlayer p,BlockPos base,int kind){
+        var l=p.level();
+        if(base==null||kind<0||kind>1||!l.hasChunkAt(base)||!l.getBlockState(base).is(Blocks.BIRCH_PLANKS)
+            ||!l.getBlockState(base.above(5)).is(kind==0?Blocks.LIME_CONCRETE:Blocks.ORANGE_CONCRETE))return null;
+        for(int z:new int[]{3,2,4,0})for(int x:new int[]{0,-1,1,-2,2}){
+            BlockPos feet=base.offset(x,1,z);
+            if(!l.getWorldBorder().isWithinBounds(feet)||!l.getBlockState(feet.below()).is(Blocks.BIRCH_PLANKS)
+                ||!l.getBlockState(feet).isAir()||!l.getBlockState(feet.above()).isAir())continue;
+            var destination=Vec3.atBottomCenterOf(feet);
+            if(l.noCollision(p,p.getBoundingBox().move(destination.subtract(p.position()))))return feet;
+        }
+        return null;
+    }
+    static boolean teleport(ServerPlayer p,int kind,Sites sites){
+        if(kind<0||kind>1||p.level()!=p.getServer().overworld()||p.isSpectator()||!p.isAlive()||Stands.frozen(p)){
+            p.sendSystemMessage(Component.literal("Телепортация доступна живому игроку в Верхнем мире."));return false;
+        }
+        BlockPos base=sites.position(kind);
+        if(base==null||!p.level().getWorldBorder().isWithinBounds(base)){
+            p.sendSystemMessage(Component.literal(kind==0?"Тейку ещё не найден. Компас привяжется после постройки.":"Додо ещё не найден. Исследуйте окрестности спавна."));return false;
+        }
+        // The saved site was already built in this chunk; load just that known chunk, never search/generate remote candidates.
+        p.level().getChunkAt(base);
+        BlockPos dest=safeArrival(p,base,kind);
+        if(dest==null){p.sendSystemMessage(Component.literal("Точка назначения повреждена или небезопасна."));return false;}
+        p.stopRiding();
+        p.teleportTo(dest.getX()+.5,dest.getY(),dest.getZ()+.5);
+        p.setDeltaMovement(Vec3.ZERO);
+        p.resetFallDistance();
+        p.sendSystemMessage(Component.literal(kind==0?"Вы в Тейку.":"Вы в Додо."));
+        return true;
+    }
+    private static int teleportCommand(ServerPlayer p,int kind){
+        return teleport(p,kind,p.getServer().overworld().getDataStorage().computeIfAbsent(Sites.TYPE))?1:0;
+    }
     public static void init(){
         PayloadTypeRegistry.playS2C().register(ShopVisual.TYPE,StreamCodec.composite(ByteBufCodecs.INT,ShopVisual::containerId,ByteBufCodecs.INT,ShopVisual::role,ShopVisual::new));
+        ServerPlayConnectionEvents.JOIN.register((h,s,server)->{
+            var sites=server.overworld().getDataStorage().computeIfAbsent(Sites.TYPE);
+            grantGuide(h.player,sites.position(0));refreshGuides(h.player,sites.position(0));
+        });
+        ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{if(old.getTags().contains(GUIDED))next.addTag(GUIDED);});
+        CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->dispatcher.register(Commands.literal("nadya")
+            .then(Commands.literal("tp").then(Commands.literal("teiku").executes(c->teleportCommand(c.getSource().getPlayerOrException(),0)))
+                .then(Commands.literal("dodo").executes(c->teleportCommand(c.getSource().getPlayerOrException(),1))))));
         ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%20!=0||server.getPlayerCount()==0)return;
             ServerLevel l=server.overworld();
             Sites sites=l.getDataStorage().computeIfAbsent(Sites.TYPE);
             sites.generate(l);
+            for(ServerPlayer p:server.getPlayerList().getPlayers())refreshGuides(p,sites.position(0));
             for(ServerPlayer p:l.players()){
                 if(!p.isAlive()||p.isSpectator())continue;
                 for(int i=0;i<3;i++){
@@ -177,7 +264,7 @@ public final class Places {
         }
     }
 
-    private static final class Sites extends SavedData {
+    static final class Sites extends SavedData {
         static final SavedDataType<Sites> TYPE=new SavedDataType<>("nadyamod_sites",()->new Sites(List.of()),
             Codec.LONG.listOf().fieldOf("positions").codec().xmap(Sites::new,s->s.positions),null);
         private static final long MISSING=Long.MIN_VALUE;
@@ -186,36 +273,60 @@ public final class Places {
         int cursor;
         Sites(List<Long> saved){positions=new ArrayList<>(saved);while(positions.size()<3)positions.add(MISSING);}
         BlockPos position(int index){return index>=0&&index<3&&positions.get(index)!=MISSING?BlockPos.of(positions.get(index)):null;}
+        private long nextTeikuSearch;
         void generate(ServerLevel l){
-            int kind=-1;
-            for(int i=0;i<3;i++){int index=(cursor+i)%3;if(position(index)==null){kind=index;break;}}
-            if(kind<0)return;cursor=(kind+1)%3;
-            for(int i=0;i<6&&position(kind)==null;i++)tryCandidate(l,kind,attempts[kind]++);
+            // Fixed work budget; prioritize nearby Teiku, keep the other two searches progressing.
+            int budget=6;
+            if(position(0)==null&&l.getGameTime()>=nextTeikuSearch){
+                for(int i=0;i<4&&position(0)==null;i++){tryCandidate(l,0,attempts[0]++);budget--;}
+                if(attempts[0]%224==0)nextTeikuSearch=l.getGameTime()+300;
+            }
+            for(int i=0;i<budget;i++){
+                int kind=1+Math.floorMod(cursor++,2);
+                if(position(kind)==null)tryCandidate(l,kind,attempts[kind]++);
+            }
         }
-        private void tryCandidate(ServerLevel l,int kind,int attempt){
+        static BlockPos candidate(BlockPos spawn,int kind,int attempt){
+            int dx,dz;
+            if(kind==0){
+                int n=Math.floorMod(attempt,224),r=1;
+                while(n>=8*r){n-=8*r;r++;}
+                int side=n/(2*r),step=n%(2*r);
+                dx=switch(side){case 0->-r+step;case 1->r;case 2->r-step;default->-r;};
+                dz=switch(side){case 0->-r;case 1->-r+step;case 2->r;default->r-step;};
+            }else{
+                int radius=new int[]{0,12,24}[kind]+Math.floorMod(attempt/32,3);
+                double angle=kind*2.1+Math.floorMod(attempt,32)*(Math.PI*2/32);
+                dx=(int)Math.round(radius*Math.cos(angle));dz=(int)Math.round(radius*Math.sin(angle));
+            }
+            return new BlockPos(((spawn.getX()>>4)+dx)*16+8,spawn.getY(),((spawn.getZ()>>4)+dz)*16+8);
+        }
+        void tryCandidate(ServerLevel l,int kind,int attempt){
+            if(position(kind)!=null)return;
             BlockPos spawn=l.getSharedSpawnPos();
-            // Try a bounded ring of already loaded chunks; never generate remote terrain or replace buildings.
-            int radius=new int[]{5,12,24}[kind]+Math.floorMod(attempt/32,3);
-            double angle=kind*2.1+Math.floorMod(attempt,32)*(Math.PI*2/32);
-            int x=((spawn.getX()>>4)+(int)Math.round(radius*Math.cos(angle)))*16+8;
-            int z=((spawn.getZ()>>4)+(int)Math.round(radius*Math.sin(angle)))*16+8;
+            BlockPos center=candidate(spawn,kind,attempt);
+            int x=center.getX(),z=center.getZ();
+            if(kind==0&&center.distSqr(spawn)<400)return;
             if(l.getChunkSource().getChunkNow(x>>4,z>>4)==null)return;
             if(!l.getWorldBorder().isWithinBounds(new BlockPos(x-5,spawn.getY(),z-5))||!l.getWorldBorder().isWithinBounds(new BlockPos(x+5,spawn.getY(),z+6)))return;
             int top=l.getMinY(),low=l.getMaxY();
             for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++){
-                int y=l.getHeight(Heightmap.Types.WORLD_SURFACE,x+a,z+b);
+                int y=l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x+a,z+b);
                 if(!naturalGround(l.getBlockState(new BlockPos(x+a,y-1,z+b))))return;
                 top=Math.max(top,y);low=Math.min(low,y);
             }
             if(top+7>l.getMaxY() || low<=l.getMinY() || top-low>2)return;
             BlockPos base=new BlockPos(x,top,z);
             for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++)for(int h=0;h<=6;h++){
-                BlockPos at=base.offset(a,h,b);if(!l.getBlockState(at).isAir()||l.getBlockEntity(at)!=null)return;
+                BlockPos at=base.offset(a,h,b);if(!replaceableNaturalPlant(l.getBlockState(at))||l.getBlockEntity(at)!=null)return;
             }
             if(!l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,new net.minecraft.world.phys.AABB(base.getX()-5,base.getY(),base.getZ()-5,base.getX()+6,base.getY()+7,base.getZ()+7),e->true).isEmpty())return;
             build(l,base,kind);
             positions.set(kind,base.asLong());setDirty();
         }
+    }
+    private static boolean replaceableNaturalPlant(net.minecraft.world.level.block.state.BlockState state){
+        return state.isAir()||state.is(Blocks.SHORT_GRASS)||state.is(Blocks.TALL_GRASS)||state.is(Blocks.FERN)||state.is(Blocks.LARGE_FERN)||state.is(net.minecraft.tags.BlockTags.FLOWERS);
     }
     private static boolean naturalGround(net.minecraft.world.level.block.state.BlockState state){
         return state.is(Blocks.GRASS_BLOCK)||state.is(Blocks.DIRT)||state.is(Blocks.COARSE_DIRT)||state.is(Blocks.PODZOL)||state.is(Blocks.MYCELIUM)||state.is(Blocks.SAND)||state.is(Blocks.RED_SAND)||state.is(Blocks.GRAVEL)||state.is(Blocks.STONE)||state.is(Blocks.ANDESITE)||state.is(Blocks.DIORITE)||state.is(Blocks.GRANITE)||state.is(Blocks.SNOW_BLOCK);

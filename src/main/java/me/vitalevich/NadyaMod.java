@@ -50,7 +50,9 @@ public class NadyaMod implements ModInitializer {
         Gallery.init();
         Literature.init();
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(e->Core.items.values().forEach(e::accept));
-        BiomeModifications.addFeature(BiomeSelectors.includeByKey(Biomes.PLAINS),GenerationStep.Decoration.VEGETAL_DECORATION,
+        BiomeModifications.addFeature(BiomeSelectors.includeByKey(Biomes.PLAINS,Biomes.SUNFLOWER_PLAINS,Biomes.FOREST,Biomes.FLOWER_FOREST,
+            Biomes.BIRCH_FOREST,Biomes.OLD_GROWTH_BIRCH_FOREST,Biomes.DARK_FOREST,Biomes.MEADOW,
+            Biomes.TAIGA,Biomes.OLD_GROWTH_PINE_TAIGA,Biomes.OLD_GROWTH_SPRUCE_TAIGA),GenerationStep.Decoration.VEGETAL_DECORATION,
             ResourceKey.create(Registries.PLACED_FEATURE,id("raspberries")));
         ServerPlayConnectionEvents.JOIN.register((h,s,server)->{
             var p=h.player;
