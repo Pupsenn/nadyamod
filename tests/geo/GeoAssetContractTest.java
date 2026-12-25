@@ -13,11 +13,11 @@ public final class GeoAssetContractTest {
         equal(null, GeoAssetContract.entityAsset("minecraft:villager", "Дикий кабан"));
         equal(null, GeoAssetContract.entityAsset("minecraft:goat", ""));
         equal("karalyunets", GeoAssetContract.entityAsset("minecraft:villager", "Каралюнец"));
-        equal("teiku_barista", GeoAssetContract.entityAsset("minecraft:villager", "Бариста Тейку"));
-        equal("dodo_cashier", GeoAssetContract.entityAsset("minecraft:villager", "Кассир Додо"));
-        equal("club_mishel", GeoAssetContract.entityAsset("minecraft:villager", "Мишель"));
-        equal("club_igor", GeoAssetContract.entityAsset("minecraft:villager", "Игорь"));
-        equal("club_leonid", GeoAssetContract.entityAsset("minecraft:villager", "Леонид"));
+        equal(null, GeoAssetContract.entityAsset("minecraft:villager", "Бариста Тейку"));
+        equal(null, GeoAssetContract.entityAsset("minecraft:villager", "Кассир Додо"));
+        equal(null, GeoAssetContract.entityAsset("minecraft:villager", "Мишель"));
+        equal(null, GeoAssetContract.entityAsset("minecraft:villager", "Игорь"));
+        equal(null, GeoAssetContract.entityAsset("minecraft:villager", "Леонид"));
         equal("papa", GeoAssetContract.entityAsset("minecraft:villager", "Папа"));
         equal(null, GeoAssetContract.entityAsset("minecraft:villager", "Папа "));
         equal("elisey", GeoAssetContract.entityAsset("nadyamod:elisey", "other"));

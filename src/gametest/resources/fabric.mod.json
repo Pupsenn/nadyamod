@@ -5,7 +5,13 @@
   "name": "NadyaMod Client Acceptance Tests",
   "environment": "client",
   "entrypoints": {
-    "fabric-client-gametest": ["me.vitalevich.client.NadyaClientSmoke"]
+    "fabric-client-gametest": [
+      "me.vitalevich.client.NadyaClientSmoke",
+      "me.vitalevich.client.geo.NadyaAssetSmoke"
+    ]
   },
-  "depends": { "nadyamod": "*", "fabric-api": "*" }
+  "depends": {
+    "nadyamod": "*",
+    "fabric-api": "*"
+  }
 }

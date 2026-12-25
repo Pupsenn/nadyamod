@@ -31,13 +31,14 @@ jobs:
           jar=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -print | sort | head -n 1)
           test -n "$jar"
           python3 qa/validate_nadya_jar.py --canonical qa/advancement_contract.json "$jar"
+          python3 qa/validate_art_overlay.py "$jar"
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:
           name: Artifacts
           path: build/libs/
       - name: real client GameTest (software OpenGL / virtual display)
-        timeout-minutes: 8
+        timeout-minutes: 12
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
@@ -50,6 +51,7 @@ jobs:
           name: ClientSmokeEvidence
           path: |
             **/screenshots/nadya-client-*.png
+            build/run/clientGameTest/nadya-asset-evidence/*.png
             run/**/logs/latest.log
             run/**/crash-reports/*.txt
             build/**/logs/latest.log

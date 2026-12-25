@@ -266,7 +266,8 @@ public final class BossSystem {
             var scale=papa.getAttribute(Attributes.SCALE);
             double old=scale.getBaseValue();
             Set<UUID> witnesses=new HashSet<>();
-            if(giants.put(papa,20)==null){
+            boolean growing=giants.put(papa,20)==null;
+            if(growing){
                 scale.setBaseValue(old*5);VisualGestures.emit(papa,"grow");
                 for(var p:bar.getPlayers())if(p.hasLineOfSight(papa)&&p.hasLineOfSight(m)){
                     witnesses.add(p.getUUID());if((Gallery.nearby(p)&1)!=0)Core.win(p,179);
@@ -274,7 +275,8 @@ public final class BossSystem {
             }
             m.invulnerableTime=0;
             papa.swing(InteractionHand.MAIN_HAND);
-            VisualGestures.emit(papa,"attack");
+            if(growing||VisualGestures.hasScheduled(papa))VisualGestures.emitAfter(papa,"attack",5);
+            else VisualGestures.emit(papa,"attack");
             m.hurtServer(l,papa.damageSources().mobAttack(papa),10000);
             if(!m.isAlive())for(var witness:bar.getPlayers())if(witnesses.contains(witness.getUUID())&&witness.hasLineOfSight(m))Core.win(witness,96);
             return;

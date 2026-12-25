@@ -17,11 +17,19 @@ public final class VisualGestures {
         @Override public Type<VisualGesture> type(){return TYPE;}
     }
     private record Cue(String state,long event,long expires){}
+    private record Scheduled(String state,long due){}
     private static final Map<Entity,Cue> cues=new WeakHashMap<>();
+    private static final Map<Entity,Scheduled> scheduled=new WeakHashMap<>();
     private static long sequence;
     public static void init(){
         PayloadTypeRegistry.playS2C().register(VisualGesture.TYPE,StreamCodec.composite(ByteBufCodecs.INT,VisualGesture::entityId,ByteBufCodecs.stringUtf8(32),VisualGesture::state,ByteBufCodecs.LONG,VisualGesture::event,ByteBufCodecs.INT,VisualGesture::remaining,VisualGesture::new));
         ServerTickEvents.END_WORLD_TICK.register(level->{
+            if(!scheduled.isEmpty())for(var entry:List.copyOf(scheduled.entrySet())){
+                Entity entity=entry.getKey();Scheduled next=entry.getValue();
+                if(entity==null||entity.isRemoved()){scheduled.remove(entity);continue;}
+                if(entity.level()!=level||next.due>level.getGameTime())continue;
+                scheduled.remove(entity);emit(entity,next.state);
+            }
             if(level.getGameTime()%20!=0)return;
             for(var entry:List.copyOf(cues.entrySet())){
                 Entity entity=entry.getKey();Cue cue=entry.getValue();
@@ -32,7 +40,7 @@ public final class VisualGestures {
                 broadcast(level,entity,cue,remaining);
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(s->{cues.clear();sequence=0;});
+        ServerLifecycleEvents.SERVER_STOPPED.register(s->{cues.clear();scheduled.clear();sequence=0;});
     }
     private static int remaining(Entity entity,Cue cue,ServerLevel level){
         if(cue.state.equals("stunned"))return entity.getTags().contains(BossSystem.STOP)?40:0;
@@ -42,9 +50,14 @@ public final class VisualGestures {
         for(var viewer:level.players())if(viewer.distanceTo(entity)<=64&&ServerPlayNetworking.canSend(viewer,VisualGesture.TYPE))
             ServerPlayNetworking.send(viewer,new VisualGesture(entity.getId(),cue.state,cue.event,remaining));
     }
+    /** Delay only a visual cue, never the damage/movement/gameplay action itself. */
+    static boolean hasScheduled(Entity entity){return scheduled.containsKey(entity);}
+    static void emitAfter(Entity entity,String state,int ticks){
+        if(entity.level() instanceof ServerLevel level&&ticks>0&&ticks<=30)scheduled.putIfAbsent(entity,new Scheduled(state,level.getGameTime()+ticks));
+    }
     public static void emit(Entity entity,String state){
         if(!(entity.level() instanceof ServerLevel level))return;
-        int duration=switch(state){case "ram_telegraph"->5;case "ram"->30;case "stunned"->40;case "grow"->20;default->30;};
+        int duration=switch(state){case "ram_telegraph"->5;case "ram"->30;case "stunned"->40;case "grow"->5;default->30;};
         Cue cue=new Cue(state,++sequence,level.getGameTime()+duration);
         cues.put(entity,cue);broadcast(level,entity,cue,duration);
     }

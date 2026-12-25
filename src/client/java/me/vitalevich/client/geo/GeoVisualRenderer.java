@@ -3,6 +3,9 @@ package me.vitalevich.client.geo;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.IntPredicate;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.resources.ResourceLocation;
@@ -16,6 +19,8 @@ import software.bernie.geckolib.animatable.processing.AnimationController;
 import software.bernie.geckolib.animation.RawAnimation;
 import software.bernie.geckolib.constant.dataticket.DataTicket;
 import software.bernie.geckolib.model.DefaultedEntityGeoModel;
+import software.bernie.geckolib.cache.object.BakedGeoModel;
+import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.renderer.GeoReplacedEntityRenderer;
 import software.bernie.geckolib.renderer.base.GeoRenderState;
 
@@ -50,7 +55,7 @@ public final class GeoVisualRenderer extends GeoReplacedEntityRenderer<GeoVisual
             if (entity.isDeadOrDying()) desired = "death";
             else if (gesture != null) { desired = gesture.state(); event = gesture.event(); }
             else if (entity.hurtTime > 0) desired = "hurt";
-            else if (entity.swinging) desired = "attack";
+            else if (entity.swinging || entity instanceof net.minecraft.world.entity.animal.IronGolem golem&&golem.getAttackAnimationTick()>0) desired = "attack";
             else if (entity instanceof TamableAnimal tame && tame.isOrderedToSit()) desired = "sit";
             else if (entity.walkAnimation.speed() >= .65f) desired = "run";
             else if (entity.walkAnimation.speed() >= .015f) desired = "walk";
@@ -61,13 +66,30 @@ public final class GeoVisualRenderer extends GeoReplacedEntityRenderer<GeoVisual
         var state = GeoAssetContract.chooseState(assetId,desired,loaded);
         if ("idle".equals(state) && "run".equals(desired))
             state = GeoAssetContract.chooseState(assetId,"walk",loaded);
-        renderState.addGeckolibData(ACT,state == null ? "idle" : state);
+        renderState.entityId=entity.getId();renderState.visualState=state==null?"idle":state;renderState.visualEvent=event;
+        renderState.addGeckolibData(ACT,renderState.visualState);
         renderState.addGeckolibData(EVENT,event);
     }
 
+    /** GeckoLib 5.2.2 calls postRender after actual bone animation and buffer rendering.
+     * Capture animation pose evidence only in the explicit test/debug runtime. */
+    @Override public void postRender(State renderState,PoseStack matrices,BakedGeoModel model,MultiBufferSource buffers,VertexConsumer buffer,boolean reRender,int light,int overlay,int color){
+        super.postRender(renderState,matrices,model,buffers,buffer,reRender,light,overlay,color);
+        if(reRender||buffer==null||!GeoRuntime.capturesRender())return;
+        long[] fingerprint={1125899906842597L,0};
+        for(GeoBone bone:model.topLevelBones())sampleBone(bone,fingerprint);
+        GeoRuntime.rendered(renderState.entityId,stand,assetId,renderState.visualState,renderState.visualEvent,(int)fingerprint[1],fingerprint[0]);
+    }
+    private static void sampleBone(GeoBone bone,long[] fingerprint){
+        fingerprint[1]++;
+        for(float value:new float[]{bone.getRotX(),bone.getRotY(),bone.getRotZ(),bone.getPosX(),bone.getPosY(),bone.getPosZ(),bone.getScaleX(),bone.getScaleY(),bone.getScaleZ()})
+            fingerprint[0]=31*fingerprint[0]+Float.floatToIntBits(value);
+        for(GeoBone child:bone.getChildBones())sampleBone(child,fingerprint);
+    }
     public static final class State extends LivingEntityRenderState implements GeoRenderState {
         public final String assetId;
         public final GeoVisualRenderer renderer;
+        int entityId=-1;String visualState="idle";long visualEvent=-1;
         private final GeoRenderState.Impl data = new GeoRenderState.Impl();
         State(GeoVisualRenderer renderer) { this.renderer = renderer; this.assetId = renderer.assetId; }
         @Override public <D> void addGeckolibData(DataTicket<D> ticket,D value) { data.addGeckolibData(ticket,value); }
@@ -100,7 +122,7 @@ public final class GeoVisualRenderer extends GeoReplacedEntityRenderer<GeoVisual
                 RawAnimation raw = RawAnimation.begin();
                 String key = GeoAssetContract.animationKey(assetId,state);
                 if (GeoAssetContract.looping(state)) raw.thenLoop(key);
-                else if (state.equals("death")) raw.thenPlayAndHold(key);
+                else if (state.equals("death") || state.equals("dismiss")) raw.thenPlayAndHold(key);
                 else raw.thenPlay(key).thenLoop(GeoAssetContract.animationKey(assetId,"idle"));
                 return test.setAndContinue(raw);
             }));

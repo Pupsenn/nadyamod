@@ -1,0 +1,444 @@
+{
+  "schema": 1,
+  "count": 73,
+  "files": [
+    {
+      "path": "geckolib/animations/entity/bites_the_dust.animation.json",
+      "sha256": "6a7f1b58e5cea2ece34d373ab74fa9ce2b3955821ad5703d621626083d276235",
+      "bytes": 11526,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/crazy_diamond.animation.json",
+      "sha256": "1e11a3cd1350a9a1cfef90850b5a22b9a3a9269597f9cff7ee0e017bd3d59dff",
+      "bytes": 9556,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/elisey.animation.json",
+      "sha256": "421a8ceb25a9e8600f440b1bd42e6e25574f134b874eefb94810b53c58a9d117",
+      "bytes": 7701,
+      "origin": "generated-author-model-animation"
+    },
+    {
+      "path": "geckolib/animations/entity/gold_experience.animation.json",
+      "sha256": "ec3acd3016e4bebdbd37e93c3f59cccc4bdbbe198544f2ac6f876fab1e47d1fd",
+      "bytes": 11527,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/harvest.animation.json",
+      "sha256": "d5b43ccfbaaee023f10a1904f02e24127cc007ff978aea4e9a236d5c357b77c5",
+      "bytes": 10170,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/heavens_door.animation.json",
+      "sha256": "1fa4d0e68ae4979c9afcd69572aff211507be1ee9913c432ab713de1845a9542",
+      "bytes": 9552,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/karalyunets.animation.json",
+      "sha256": "a67a940bba3100c400223366aa99dee48e60956110b75038ba3178cfb2e7fbcc",
+      "bytes": 10361,
+      "origin": "generated-author-model-animation"
+    },
+    {
+      "path": "geckolib/animations/entity/killer_queen.animation.json",
+      "sha256": "77c49b9e99468b2693799ab460c0501dae39f06bd292eb74db2f5264d7b83e0f",
+      "bytes": 9551,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/king_crimson.animation.json",
+      "sha256": "e6f0428aef4b0cae237b2d151ae6974fcbb1fd718e586aa39fa2c7f4677c22a7",
+      "bytes": 9559,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/made_in_heaven.animation.json",
+      "sha256": "c091455b8ca5c5ece68831d63d07e99798d9cf15cebe2117ed9e81a0a6ba4d71",
+      "bytes": 13863,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/mge_heavy.animation.json",
+      "sha256": "b26eec19271a2873f454024e0082d23ecdf09f9d304d11c1dc7de234b30a0b81",
+      "bytes": 10666,
+      "origin": "generated-author-model-animation"
+    },
+    {
+      "path": "geckolib/animations/entity/moody_blues.animation.json",
+      "sha256": "60a43979445dcaa4870d64eb895f276e2067ddeeb7ea7e6c9bcb94878ae69b1a",
+      "bytes": 9547,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/paisley_park.animation.json",
+      "sha256": "e2221700eb69941390e06aa17be3457ef10c4e8b308791ae7cc6858dcfd28a89",
+      "bytes": 9547,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/papa.animation.json",
+      "sha256": "22a2c0fff63bda096a9c163fb51b14cb33fb9661d4e74fe96fdec5e4f4169f01",
+      "bytes": 12832,
+      "origin": "generated-author-model-animation"
+    },
+    {
+      "path": "geckolib/animations/entity/pearl_jam.animation.json",
+      "sha256": "e91ac322047ff6515081a3c16b929c9ab06a70a0d15c64d64f185e0f55718b75",
+      "bytes": 8210,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/puff.animation.json",
+      "sha256": "a7e260ce64e128934624fe5b5586ac1328d06d4368a405e7ea204c5677f098df",
+      "bytes": 12335,
+      "origin": "generated-author-model-animation"
+    },
+    {
+      "path": "geckolib/animations/entity/sticky_fingers.animation.json",
+      "sha256": "80863577ae94211a12eb26b79af23157b741d16ec55050c6a64017684e2c8fe7",
+      "bytes": 9565,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/the_hand.animation.json",
+      "sha256": "0636e59f991e85881a4d7f05fa4d82d27a4caa662129b14bac63d08db7d931e4",
+      "bytes": 9541,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/the_world.animation.json",
+      "sha256": "fa7af11d5ebe06d1a70db2d16b9247b244fa3b9337ad6003af14044dadf7eb46",
+      "bytes": 9541,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/animations/entity/wild_boar.animation.json",
+      "sha256": "343099d586fb9d36aeff2dece7dc13c98696d8355aa733f6bd18774187302a9a",
+      "bytes": 23905,
+      "origin": "generated-author-model-animation"
+    },
+    {
+      "path": "geckolib/animations/entity/wonder_of_u.animation.json",
+      "sha256": "869302a1f374b5a6161368bc11fbafcbf4bfb9aae2b3120528391e4040ad08c7",
+      "bytes": 9548,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/bites_the_dust.geo.json",
+      "sha256": "2e54bfaf245551120355abaee67e94d55a17d9bad62245f025af64a0aa559e31",
+      "bytes": 42587,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/crazy_diamond.geo.json",
+      "sha256": "2a7911c34964e782484d1a3b99be08ee69cdef983c5a1d073e2ae4b7a6e4e986",
+      "bytes": 42701,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/elisey.geo.json",
+      "sha256": "16331d3c0266fe2dc400e70df80df7ded2a2252f3604f0f8bc7d12d7aa3a3d07",
+      "bytes": 3913,
+      "origin": "author-model-runtime-conversion"
+    },
+    {
+      "path": "geckolib/models/entity/gold_experience.geo.json",
+      "sha256": "77bb4125f17ce60d4f97b2784cb13733e97ceaef7804c10788e459824b6be3fd",
+      "bytes": 45556,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/harvest.geo.json",
+      "sha256": "da3ae3254f58c312f8e4d24114dd2e75e5208bcce4430c097050a9c55757336c",
+      "bytes": 28778,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/heavens_door.geo.json",
+      "sha256": "d76f25e3c623a2101e3b35e46bd05e585a4aed74d1eaacd93a2d1774cc32770b",
+      "bytes": 37657,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/karalyunets.geo.json",
+      "sha256": "5915f804981cc36c301ef05fed49029339ca4dad75d7cc6259ed1ecb2697221b",
+      "bytes": 3952,
+      "origin": "author-model-runtime-conversion"
+    },
+    {
+      "path": "geckolib/models/entity/killer_queen.geo.json",
+      "sha256": "18104d67fa60acc5ee74ef63de3473a32b7874c88fa6039776a74515e033c9aa",
+      "bytes": 41410,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/king_crimson.geo.json",
+      "sha256": "d16e6eb2faac240246fa3b1e68fd6e132c2b1801ac95eade35211ea6f7dbb5c9",
+      "bytes": 47723,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/made_in_heaven.geo.json",
+      "sha256": "e5e7a6809c614d72f8e39f54f3f3493039748e2036000bad11c3928f14846545",
+      "bytes": 37135,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/mge_heavy.geo.json",
+      "sha256": "3b38a286ffaf650236463c95356ab6397a5cbcb90f02d28649b7bc9827e378f9",
+      "bytes": 4946,
+      "origin": "author-model-runtime-conversion"
+    },
+    {
+      "path": "geckolib/models/entity/moody_blues.geo.json",
+      "sha256": "2604d5fc8cca3603e98fe173442d14665b6c41c3a979d980ba7f81abb4613e6d",
+      "bytes": 35974,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/paisley_park.geo.json",
+      "sha256": "5e2b41e0d4b94d3bae99ef4b1990f495de0d5d4d28558bbda36f169bfdc669ce",
+      "bytes": 39323,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/papa.geo.json",
+      "sha256": "7611749a14ff5264acd7bd5b4d04ba99d24ad98c9b01dc51b05b0131c6fae769",
+      "bytes": 4905,
+      "origin": "author-model-runtime-conversion"
+    },
+    {
+      "path": "geckolib/models/entity/pearl_jam.geo.json",
+      "sha256": "91e34f37dd2ad0a82f6eaddda48f50cf565caa50ffa2d30b60b99ec7e9e3dd09",
+      "bytes": 22576,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/puff.geo.json",
+      "sha256": "9d405b258e439d97f3683c29f5d7de5336f7d5127d0e9fe8adbe116c4656adf5",
+      "bytes": 4873,
+      "origin": "author-model-runtime-conversion"
+    },
+    {
+      "path": "geckolib/models/entity/sticky_fingers.geo.json",
+      "sha256": "59304da7041ed882dc42b1dc4243c4598ca2606ca9b659646ea33ff9f5491210",
+      "bytes": 39331,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/the_hand.geo.json",
+      "sha256": "ede0e3c48782bd78e68570ec11e412dc7de8de6a94d3257325c1d75b237b9b05",
+      "bytes": 35982,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/the_world.geo.json",
+      "sha256": "928993388c1bd53873c897a66a963164324d1c5bc2f4775cfc5de5ad2f23dc5e",
+      "bytes": 44367,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "geckolib/models/entity/wild_boar.geo.json",
+      "sha256": "544486babd1736bbd7b8ef130f51da21d4a386b28c0376fec556e5bfd8bf6943",
+      "bytes": 9842,
+      "origin": "author-model-runtime-conversion"
+    },
+    {
+      "path": "geckolib/models/entity/wonder_of_u.geo.json",
+      "sha256": "2e19e1aa1a972d577c7f014fc989eaefab341d839ba8e72265afa6e230915061",
+      "bytes": 39337,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/bites_the_dust.png",
+      "sha256": "c700d85f53dbcb5220b55a601aae74d94ee9689910a37daf5629e3eb07edc28d",
+      "bytes": 1558,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/cat/grey_tabby.png",
+      "sha256": "e33f18ab9ad2e2d00112d7bd371c877f3ad1751f79899aeb993b38b8831485e0",
+      "bytes": 1187,
+      "origin": "generated-native-pet"
+    },
+    {
+      "path": "textures/entity/crazy_diamond.png",
+      "sha256": "cf0c422f2637f63718460f764dc1f073a536004e3a3ae304fb941af63af7c057",
+      "bytes": 1768,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/elisey.png",
+      "sha256": "dda6202f42e082e7fe18edfee3420a1dd46925721c1dbe527d82c661d46cc4cd",
+      "bytes": 1987,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/entity/gold_experience.png",
+      "sha256": "4a758e091be3a6b3e6833c9378a8902c28987992e615f6962c39bcf8bce8d237",
+      "bytes": 1625,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/harvest.png",
+      "sha256": "c69a6b8c89b066a40a4eeb6c1ee1555bf08d3926b9e596b64542d99130f8ddf1",
+      "bytes": 1121,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/heavens_door.png",
+      "sha256": "82011ab4d50d466a92f1cf24b762bc3e0db23fe6edcef96e1ec24e693b41b6ea",
+      "bytes": 1891,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/karalyunets.png",
+      "sha256": "ec20d0e691f22240cdd36b905180ccfa34412dceae5271d3a91246f25a984260",
+      "bytes": 2046,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/entity/killer_queen.png",
+      "sha256": "f2d4999b87e651388d645fa476a720abeced3173ccbcb49d437cc56387b0ae5a",
+      "bytes": 1647,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/king_crimson.png",
+      "sha256": "1ea04fe835b8eee18e9c3e85fb210e163ec690aff1cc81da5c9325c30e367f0e",
+      "bytes": 1668,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/made_in_heaven.png",
+      "sha256": "b6b22ec0fc18dcff2d90a1abb11101b5831a8461dca4489bb2c158443b2d44de",
+      "bytes": 1804,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/mge_heavy.png",
+      "sha256": "3dd2e00ac22b71b4628ebd2c4c83047a2101c316277edf4bd619ac7a529f6bcf",
+      "bytes": 4304,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/entity/moody_blues.png",
+      "sha256": "efbc5d8611d8077d5c3afd8fb1b9941ce49ccc2b81ad42a6acf81f2215e99137",
+      "bytes": 1492,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/paisley_park.png",
+      "sha256": "b475bedcc4d6ae80fb71d13a75a4b7b168b00b6c82d9d08b41d09564559e8975",
+      "bytes": 1577,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/papa.png",
+      "sha256": "235446b0e73880d6605f3b41447e68f50c75e955c5f453475a534c2d95e5acd8",
+      "bytes": 4399,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/entity/pearl_jam.png",
+      "sha256": "adff990a940c9627d65186100e46ede1e8340197a4c3212807209b6bde360071",
+      "bytes": 1146,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/puff.png",
+      "sha256": "50dcb241271eac91c6cd638fbcf27f95abcbab08d787a3385baf879e884527a8",
+      "bytes": 1345,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/entity/sticky_fingers.png",
+      "sha256": "69fbf7c16e249266a0bc4fe70f0f2aa2bb2afb9e37105a9e132d2b8f1f8523b5",
+      "bytes": 1610,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/the_hand.png",
+      "sha256": "6b95fc0098c9b4481fbee508a496b7307efa309325e95b11ddb29280037f7260",
+      "bytes": 1687,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/the_world.png",
+      "sha256": "167b9aad696ecfd5e75b285b63397194a678b06afc86f9e482158fbf416520f9",
+      "bytes": 1914,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/entity/wild_boar.png",
+      "sha256": "5c76efb9edb5972cf598099977d7605f4df6afcc0c26b3b9c93233a5acb3b8ca",
+      "bytes": 4884,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/entity/wolf/samoyed.png",
+      "sha256": "f4812aebd1eb5bff0b62d44a14da58333dc58798ad93b3f2070a97e6901b02cf",
+      "bytes": 1250,
+      "origin": "generated-native-pet"
+    },
+    {
+      "path": "textures/entity/wolf/samoyed_angry.png",
+      "sha256": "d69f4e407f40ac7cb0de69081f6f5d550ef521cc27b75e8373cdd24b76600830",
+      "bytes": 1281,
+      "origin": "generated-native-pet"
+    },
+    {
+      "path": "textures/entity/wolf/samoyed_tame.png",
+      "sha256": "4c45f9160710c9a68cd99fbf16a442e5b497aa6d686937b944debfc81354fea0",
+      "bytes": 1253,
+      "origin": "generated-native-pet"
+    },
+    {
+      "path": "textures/entity/wonder_of_u.png",
+      "sha256": "e46370b8babecfa7cff0b59ad1ba744da44d46be2667efbf9374034b3ee89d22",
+      "bytes": 1718,
+      "origin": "generated-stand"
+    },
+    {
+      "path": "textures/painting/femboy.png",
+      "sha256": "df8bd9425d60c6830e55c45b13e117777db7f8d011f255b3b34197fa8e0fcd79",
+      "bytes": 8502,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/painting/photo_1.png",
+      "sha256": "2c3260fe1bd270c06f2d8489baa3655f6ae49fe88c0dd54bf5f3da0eab45e822",
+      "bytes": 9343,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/painting/photo_2.png",
+      "sha256": "b6ebe59fa89027249b162e0d71b3de81d32e6dbc731a5172302f5f02a9e7b32b",
+      "bytes": 8425,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/painting/photo_3.png",
+      "sha256": "aad3e01b89226ccec46b9ce9916ff8da8ce1fa7487a1b17e88585df00deaa1bf",
+      "bytes": 9579,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/painting/photo_4.png",
+      "sha256": "e59b99259c0141b98682fb0693fcd354c8b18e5f42b81b83418e928083910df0",
+      "bytes": 8999,
+      "origin": "author-supplied"
+    },
+    {
+      "path": "textures/painting/photo_5.png",
+      "sha256": "2bd7c0993df04cc9688e98ab5469217e86e772759b207e11ae6f73112cd2f021",
+      "bytes": 9831,
+      "origin": "author-supplied"
+    }
+  ]
+}

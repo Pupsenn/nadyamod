@@ -1,0 +1,526 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.wild_boar",
+        "texture_width": 128,
+        "texture_height": 128,
+        "visible_bounds_width": 4,
+        "visible_bounds_height": 4,
+        "visible_bounds_offset": [
+          0,
+          1.5,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "author_facing",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        },
+        {
+          "name": "motion_root",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "parent": "author_facing"
+        },
+        {
+          "name": "boar",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "parent": "motion_root"
+        },
+        {
+          "name": "head",
+          "pivot": [
+            -7,
+            16,
+            0
+          ],
+          "parent": "boar"
+        },
+        {
+          "name": "lower_jaw",
+          "pivot": [
+            -5,
+            19,
+            0
+          ],
+          "parent": "head",
+          "cubes": [
+            {
+              "origin": [
+                -5.89384,
+                16.06662,
+                -9
+              ],
+              "size": [
+                16.0,
+                4.0,
+                19
+              ],
+              "uv": [
+                0,
+                0
+              ],
+              "pivot": [
+                -5,
+                19,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                32.5
+              ]
+            }
+          ]
+        },
+        {
+          "name": "scull",
+          "pivot": [
+            -3,
+            22,
+            0
+          ],
+          "parent": "head",
+          "cubes": [
+            {
+              "origin": [
+                -7,
+                21,
+                -8
+              ],
+              "size": [
+                9,
+                4,
+                17
+              ],
+              "uv": [
+                58,
+                43
+              ]
+            }
+          ]
+        },
+        {
+          "name": "upper_jaw",
+          "pivot": [
+            -6,
+            20,
+            0
+          ],
+          "parent": "scull",
+          "cubes": [
+            {
+              "origin": [
+                -7,
+                18,
+                -8
+              ],
+              "size": [
+                16,
+                3,
+                17
+              ],
+              "uv": [
+                0,
+                23
+              ]
+            }
+          ]
+        },
+        {
+          "name": "snout",
+          "pivot": [
+            5,
+            22,
+            0
+          ],
+          "parent": "scull",
+          "cubes": [
+            {
+              "origin": [
+                2,
+                21,
+                -4
+              ],
+              "size": [
+                7,
+                2,
+                9
+              ],
+              "uv": [
+                58,
+                64
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_horn",
+          "pivot": [
+            7,
+            21,
+            -4
+          ],
+          "parent": "scull",
+          "cubes": [
+            {
+              "origin": [
+                6,
+                20.32371,
+                -4.8968
+              ],
+              "size": [
+                2,
+                9.0,
+                2.0
+              ],
+              "uv": [
+                66,
+                23
+              ],
+              "pivot": [
+                7,
+                21,
+                -4
+              ],
+              "rotation": [
+                72.5,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_horn",
+          "pivot": [
+            7,
+            21,
+            5
+          ],
+          "parent": "scull",
+          "cubes": [
+            {
+              "origin": [
+                6,
+                20.32371,
+                3.8968
+              ],
+              "size": [
+                2,
+                9.0,
+                2.0
+              ],
+              "uv": [
+                28,
+                66
+              ],
+              "pivot": [
+                7,
+                21,
+                5
+              ],
+              "rotation": [
+                -72.5,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_ear",
+          "pivot": [
+            -3,
+            24,
+            -8
+          ],
+          "parent": "scull",
+          "cubes": [
+            {
+              "origin": [
+                -4,
+                22.41329,
+                -7.78248
+              ],
+              "size": [
+                3,
+                7.0,
+                0
+              ],
+              "uv": [
+                70,
+                9
+              ],
+              "pivot": [
+                -3,
+                24,
+                -8
+              ],
+              "rotation": [
+                52.5,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_ear",
+          "pivot": [
+            -3,
+            24,
+            9
+          ],
+          "parent": "scull",
+          "cubes": [
+            {
+              "origin": [
+                -4,
+                21.98912,
+                8.97795
+              ],
+              "size": [
+                3,
+                7.0,
+                0
+              ],
+              "uv": [
+                70,
+                16
+              ],
+              "pivot": [
+                -3,
+                24,
+                9
+              ],
+              "rotation": [
+                -52.5,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "torso",
+          "pivot": [
+            -8,
+            11,
+            0
+          ],
+          "parent": "boar",
+          "cubes": [
+            {
+              "origin": [
+                -16,
+                5,
+                -6
+              ],
+              "size": [
+                16,
+                10,
+                13
+              ],
+              "uv": [
+                0,
+                43
+              ]
+            }
+          ]
+        },
+        {
+          "name": "neck",
+          "pivot": [
+            -7,
+            16,
+            0
+          ],
+          "parent": "torso",
+          "cubes": [
+            {
+              "origin": [
+                -8,
+                15,
+                -4
+              ],
+              "size": [
+                5,
+                4,
+                9
+              ],
+              "uv": [
+                0,
+                66
+              ]
+            }
+          ]
+        },
+        {
+          "name": "tail",
+          "pivot": [
+            -15,
+            13,
+            1
+          ],
+          "parent": "torso",
+          "cubes": [
+            {
+              "origin": [
+                -15,
+                13,
+                0
+              ],
+              "size": [
+                1,
+                9,
+                1
+              ],
+              "uv": [
+                52,
+                66
+              ],
+              "pivot": [
+                -15,
+                13,
+                1
+              ],
+              "rotation": [
+                0,
+                0,
+                -50
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [
+            -1,
+            6,
+            -5
+          ],
+          "parent": "boar",
+          "cubes": [
+            {
+              "origin": [
+                -2,
+                0,
+                -6
+              ],
+              "size": [
+                2,
+                7,
+                2
+              ],
+              "uv": [
+                66,
+                34
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [
+            -1,
+            6,
+            6
+          ],
+          "parent": "boar",
+          "cubes": [
+            {
+              "origin": [
+                -2,
+                0,
+                5
+              ],
+              "size": [
+                2,
+                7,
+                2
+              ],
+              "uv": [
+                36,
+                66
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [
+            -15,
+            6,
+            6
+          ],
+          "parent": "boar",
+          "cubes": [
+            {
+              "origin": [
+                -17,
+                0,
+                5
+              ],
+              "size": [
+                2,
+                7,
+                2
+              ],
+              "uv": [
+                44,
+                66
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [
+            -15,
+            6,
+            -5
+          ],
+          "parent": "boar",
+          "cubes": [
+            {
+              "origin": [
+                -17,
+                0,
+                -6
+              ],
+              "size": [
+                2,
+                7,
+                2
+              ],
+              "uv": [
+                70,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

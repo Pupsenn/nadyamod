@@ -40,6 +40,9 @@ public final class GeoRuntime {
     private static final Map<String, Set<String>> animations = new HashMap<>();
     private static final Map<Integer, StandVisual> stands = new HashMap<>();
     private static final Map<Integer, Gesture> gestures = new HashMap<>();
+    // Only the explicit client GameTest/debug mode captures frame evidence, not normal play.
+    private static final boolean CAPTURE_RENDER=System.getProperty("fabric.client.gametest")!=null||Boolean.getBoolean("nadya.renderQA");
+    private static final Map<Integer,RenderWitness> entityWitness=new HashMap<>(),standWitness=new HashMap<>();
     private static Object bakedModels, bakedAnimations, resourceManager;
     private static ClientLevel world;
     private static int clock, event;
@@ -48,6 +51,15 @@ public final class GeoRuntime {
 
     public record StandVisual(int standId,int action,int cooldown,int received,int event,int gestureUntil) {}
     public record Gesture(String state,long event,int expires) {}
+    public record RenderWitness(String assetId,String state,long event,int frames,int tick,int bones,long poseHash) {}
+    static boolean capturesRender(){return CAPTURE_RENDER;}
+    public static RenderWitness renderWitness(int entityId,boolean stand){return (stand?standWitness:entityWitness).get(entityId);}
+    static void rendered(int entityId,boolean stand,String assetId,String state,long serial,int bones,long poseHash){
+        if(!CAPTURE_RENDER||entityId<0||bones<=0)return;
+        var map=stand?standWitness:entityWitness;var old=map.get(entityId);
+        int frames=old!=null&&old.assetId.equals(assetId)?old.frames+1:1;
+        map.put(entityId,new RenderWitness(assetId,state,serial,frames,clock,bones,poseHash));
+    }
 
     public static void init() {
         ClientPlayNetworking.registerGlobalReceiver(Stands.Visual.TYPE,(payload,ctx)->{
@@ -71,6 +83,7 @@ public final class GeoRuntime {
             if(clock%100==0){
                 replacements.values().forEach(renderer->renderer.prune(id->world.getEntity(id)!=null));
                 standRenderers.values().forEach(renderer->renderer.prune(id->stands.containsKey(id)));
+                entityWitness.keySet().removeIf(id->world.getEntity(id)==null);standWitness.keySet().removeIf(id->!stands.containsKey(id));
             }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler,mc)->resetWorld(null));
@@ -78,14 +91,26 @@ public final class GeoRuntime {
     }
 
     private static void resetWorld(ClientLevel next) {
-        world=next; stands.clear();gestures.clear();clock=event=0;
+        world=next; stands.clear();gestures.clear();entityWitness.clear();standWitness.clear();clock=event=0;
         replacements.clear();standRenderers.clear();
     }
 
     static void receive(int entityId,int standId,int action,int cooldown) {
-        if (standId < 0) { stands.remove(entityId); return; } // Access revocation is immediate.
-        if (GeoAssetContract.standAsset(standId)==null || GeoAssetContract.action(action)==null) return;
         StandVisual old=stands.get(entityId);
+        if(standId<0){
+            // No other viewer may retain a hidden/revoked stand. Only the local owner may finish
+            // its already-known dismiss animation; refreshes must not prolong or restart it.
+            var owner=Minecraft.getInstance().player;
+            if(owner!=null&&owner.getId()==entityId&&owner.isAlive()&&old!=null){
+                String previous=GeoAssetContract.standAsset(old.standId());
+                if(old.action()==4&&clock<old.gestureUntil())return;
+                if(old.action()!=4&&previous!=null&&assetsReady(previous)&&animationStates(previous).contains("dismiss")){
+                    stands.put(entityId,new StandVisual(old.standId(),4,Math.max(0,cooldown),clock,++event,clock+30));return;
+                }
+            }
+            stands.remove(entityId);return;
+        }
+        if (GeoAssetContract.standAsset(standId)==null || GeoAssetContract.action(action)==null) return;
         int serial=old==null?++event:old.event();
         int until=old==null?0:old.gestureUntil();
         if(action!=0){ serial=++event;until=clock+30; }
@@ -142,6 +167,7 @@ public final class GeoRuntime {
             return Set.copyOf(found);
         });
     }
+    public static boolean readyFor(String assetId){return assetId!=null&&assetsReady(assetId);}
     private static boolean assetsReady(String assetId) {
         ensureCacheFresh();
         return ready.computeIfAbsent(assetId,id->{
@@ -185,13 +211,18 @@ public final class GeoRuntime {
             var visual=entry.getValue();String assetId=GeoAssetContract.standAsset(visual.standId());
             if(assetId==null || !assetsReady(assetId))continue;
             var renderer=standRenderers.computeIfAbsent(assetId,id->new GeoVisualRenderer(context,id,true));
-            // In first person, stand is beside and slightly in front of its owner, so it remains visible.
+            // Place the model in the owner's peripheral view; try the opposite side if a wall
+            // obstructs the preferred position, rather than drawing through blocks.
             float yaw=player.getYRot()*Mth.DEG_TO_RAD;
-            double dx=Math.cos(yaw)*.95-Math.sin(yaw)*.7;
-            double dz=Math.sin(yaw)*.95+Math.cos(yaw)*.7;
             Vec3 base=new Vec3(Mth.lerp(partial,player.xo,player.getX()),Mth.lerp(partial,player.yo,player.getY()),Mth.lerp(partial,player.zo,player.getZ()));
-            Vec3 middle=base.add(dx,.95,dz);
-            if(world.clip(new ClipContext(player.getEyePosition(partial),middle,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)continue;
+            double dx=0,dz=0;boolean placed=false;
+            for(double side:new double[]{.70,-.70,0}){
+                double forward=player==mc.player?1.30:.85;
+                dx=Math.cos(yaw)*side-Math.sin(yaw)*forward;dz=Math.sin(yaw)*side+Math.cos(yaw)*forward;
+                Vec3 middle=base.add(dx,.95,dz);
+                if(world.clip(new ClipContext(player.getEyePosition(partial),middle,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS){placed=true;break;}
+            }
+            if(!placed)continue;
             matrices.pushPose();
             try {
                 matrices.translate(base.x-camera.x+dx,base.y-camera.y+.15,base.z-camera.z+dz);

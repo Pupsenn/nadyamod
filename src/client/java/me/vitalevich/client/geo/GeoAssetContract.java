@@ -10,9 +10,10 @@ public final class GeoAssetContract {
     public static final List<String> STANDS = List.of("the_world", "king_crimson", "killer_queen", "bites_the_dust",
         "crazy_diamond", "gold_experience", "the_hand", "heavens_door", "made_in_heaven", "sticky_fingers",
         "moody_blues", "paisley_park", "harvest", "pearl_jam", "wonder_of_u");
+    // Merchants and the three club members deliberately keep the original
+    // vanilla villager renderer/geometry, even when old custom art is installed.
     private static final Map<String,String> VILLAGERS = Map.of(
-        "Каралюнец", "karalyunets", "Папа", "papa", "Бариста Тейку", "teiku_barista",
-        "Кассир Додо", "dodo_cashier", "Мишель", "club_mishel", "Игорь", "club_igor", "Леонид", "club_leonid");
+        "Каралюнец", "karalyunets", "Папа", "papa");
     private static final Set<String> STAND_STATES = Set.of("idle", "summon", "use", "extra", "dismiss");
     private static final Set<String> NPC_STATES = Set.of("idle", "walk", "talk");
     private static final Map<String,Set<String>> SPECIAL = Map.of(

@@ -1,0 +1,268 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.papa",
+        "texture_width": 128,
+        "texture_height": 128,
+        "visible_bounds_width": 4,
+        "visible_bounds_height": 4,
+        "visible_bounds_offset": [
+          0,
+          1.5,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "author_facing",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            -90,
+            0
+          ]
+        },
+        {
+          "name": "motion_root",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "parent": "author_facing"
+        },
+        {
+          "name": "papa",
+          "pivot": [
+            1,
+            36,
+            0
+          ],
+          "parent": "motion_root"
+        },
+        {
+          "name": "right_arm",
+          "pivot": [
+            2,
+            30,
+            5
+          ],
+          "parent": "papa",
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                25,
+                5
+              ],
+              "size": [
+                6,
+                9,
+                6
+              ],
+              "uv": [
+                32,
+                42
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_forearm",
+          "pivot": [
+            3,
+            27,
+            8
+          ],
+          "parent": "right_arm",
+          "cubes": [
+            {
+              "origin": [
+                -2,
+                15,
+                7
+              ],
+              "size": [
+                6,
+                12,
+                5
+              ],
+              "uv": [
+                0,
+                43
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [
+            2,
+            30,
+            -5
+          ],
+          "parent": "papa",
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                25,
+                -11
+              ],
+              "size": [
+                6,
+                9,
+                6
+              ],
+              "uv": [
+                50,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_forearm",
+          "pivot": [
+            3,
+            27,
+            -8
+          ],
+          "parent": "left_arm",
+          "cubes": [
+            {
+              "origin": [
+                -2,
+                15,
+                -12
+              ],
+              "size": [
+                6,
+                12,
+                5
+              ],
+              "uv": [
+                52,
+                15
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [
+            2,
+            16,
+            3
+          ],
+          "parent": "papa",
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                0
+              ],
+              "size": [
+                5,
+                16,
+                5
+              ],
+              "uv": [
+                30,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [
+            1,
+            16,
+            -3
+          ],
+          "parent": "papa",
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -5
+              ],
+              "size": [
+                5,
+                16,
+                5
+              ],
+              "uv": [
+                32,
+                21
+              ]
+            }
+          ]
+        },
+        {
+          "name": "torso",
+          "pivot": [
+            2,
+            25,
+            0
+          ],
+          "parent": "papa",
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                16,
+                -5
+              ],
+              "size": [
+                5,
+                17,
+                10
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [
+            1,
+            33,
+            0
+          ],
+          "parent": "papa",
+          "cubes": [
+            {
+              "origin": [
+                -3,
+                33,
+                -4
+              ],
+              "size": [
+                8,
+                8,
+                8
+              ],
+              "uv": [
+                0,
+                27
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
