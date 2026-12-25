@@ -9,6 +9,25 @@ import net.minecraft.core.registries.Registries;
 import java.util.*;
 
 public class NadyaChecks {
+    @GameTest public void pizzaAndSounds(GameTestHelper t){
+        int[] totals={14,16,18,20,20,20};
+        for(int i=0;i<totals.length;i++){
+            var pizza=Core.item("pizza_"+i);
+            t.assertTrue(pizza instanceof BlockItem,Component.literal("Pizza must be placeable: "+i));
+            var block=((BlockItem)pizza).getBlock();
+            t.assertTrue(block instanceof PizzaBlock,Component.literal("Pizza block: "+i));
+            int sum=0;
+            for(int bite=0;bite<8;bite++)sum+=PizzaBlock.portion(i,bite);
+            t.assertTrue(sum==totals[i],Component.literal("Pizza nutrition: "+i));
+            t.assertTrue(block.defaultBlockState().getValue(PizzaBlock.BITES)==0,Component.literal("Pizza starts at slice zero"));
+            t.assertTrue(PizzaBlock.BITES.getPossibleValues().size()==8,Component.literal("Pizza has eight portions"));
+        }
+        t.assertTrue(StandArtifacts.damageFor(0)==4&&StandArtifacts.damageFor(19)==4&&StandArtifacts.damageFor(20)==8&&StandArtifacts.damageFor(39)==8&&StandArtifacts.damageFor(40)==12&&StandArtifacts.damageFor(59)==12&&StandArtifacts.damageFor(60)==16,Component.literal("Steel ball charge boundaries"));
+        t.assertTrue(Core.item("arrow") instanceof StandArtifacts.Arrow&&Core.item("ball") instanceof StandArtifacts.Ball,Component.literal("Charged artifact items"));
+        for(String event:Core.SFX)t.assertTrue(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.containsKey(Core.id(event)),Component.literal("Registered sound: "+event));
+        t.succeed();
+    }
+
     @GameTest public void content(GameTestHelper t){
         var level=t.getLevel();
         var brewing=level.potionBrewing();

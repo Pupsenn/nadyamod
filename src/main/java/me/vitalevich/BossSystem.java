@@ -78,15 +78,19 @@ public final class BossSystem {
             if(e.getTags().contains(BOAR)&&p.getItemInHand(h).is(Items.SUNFLOWER)){
                 if(p instanceof ServerPlayer sp){
                     e.addTag(STOP);
+                    VisualGestures.emit(e,"stunned");
                     e.setDeltaMovement(Vec3.ZERO);
                     Core.win(sp,70);
+                    Core.sound(sp,"boss.stun");
                 }
                 return InteractionResult.SUCCESS;
             }
             return InteractionResult.PASS;
         });
         ServerLivingEntityEvents.AFTER_DAMAGE.register((e,d,b,a,blocked)->{
-            if(!blocked&&a>0)e.removeTag(STOP);
+            if(!blocked&&a>0){
+                if(e.removeTag(STOP)){VisualGestures.emit(e,"wake");if(d.getEntity() instanceof ServerPlayer p)Core.sound(p,"boss.wake");}
+            }
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((e,d)->{
             if(e instanceof ServerPlayer p){
@@ -97,11 +101,11 @@ public final class BossSystem {
             }
             if(!(e.level() instanceof ServerLevel l)||!active.containsKey(e))return;
             boolean k=e.getTags().contains(K);
-            if(!k)e.spawnAtLocation(l,Core.item("photo")); if(k||l.random.nextInt(4)==0)e.spawnAtLocation(l,Core.item(k?"record_giraffes":"record_dream"));
+            if(!k)e.spawnAtLocation(l,Gallery.photoDrop(d.getEntity() instanceof ServerPlayer killer?killer:null,l)); if(k||l.random.nextInt(4)==0)e.spawnAtLocation(l,Core.item(k?"record_giraffes":"record_dream"));
             for(int n=k?100:15;n>0;n-=64)e.spawnAtLocation(l,new ItemStack(Core.item("money"),Math.min(n,64)));
             if(d.getEntity() instanceof ServerPlayer p){
                 Core.win(p,k?93:72);
-                if(!k&&p.getMainHandItem().is(Items.SUNFLOWER))Core.win(p,76);
+                if(!k&&d.getDirectEntity()==p&&p.getMainHandItem().is(Items.SUNFLOWER))Core.win(p,76);
                 if(k&&!p.getTags().contains("nadya_max"))Core.win(p,94);
                 if(k&&p.getTags().contains("nadya_insult"))Core.win(p,95);
                 if(k)calm(p,100);
@@ -112,14 +116,14 @@ public final class BossSystem {
     public static void summon(ServerPlayer p){spawn(p,true);}
     static void spawn(ServerPlayer p,boolean k){
         var l=p.level();
-        Mob m=k?EntityType.VILLAGER.create(l,EntitySpawnReason.EVENT):EntityType.PIG.create(l,EntitySpawnReason.EVENT);
+        Mob m=k?EntityType.VILLAGER.create(l,EntitySpawnReason.EVENT):EntityType.GOAT.create(l,EntitySpawnReason.EVENT);
         if(m==null)return;
         m.setNoAi(true);
         m.setPersistenceRequired();
         m.addTag(k?K:BOAR);
         m.setCustomName(Component.literal(k?"Каралюнец":"Дикий кабан"));
         m.getAttribute(Attributes.MAX_HEALTH).setBaseValue(k?300:40);
-        m.getAttribute(Attributes.SCALE).setBaseValue(k?1:2.2);
+        m.getAttribute(Attributes.SCALE).setBaseValue(k?1:1.75);
         m.setHealth(m.getMaxHealth());
         for(int i=0;i<16;i++){
             var pos=p.blockPosition().offset(l.random.nextIntBetweenInclusive(-12,12),0,l.random.nextIntBetweenInclusive(-12,12));
@@ -135,12 +139,20 @@ public final class BossSystem {
             Core.win(p,145);
         }
     }
-    static long frogUntil;
+    private record FrogRain(ServerLevel level,Vec3 center,long expires){}
+    private static final List<FrogRain> frogRains=new ArrayList<>();
+    public static boolean frogsNear(ServerPlayer p){return frogRains.stream().anyMatch(r->r.level==p.level()&&r.expires>p.level().getGameTime()&&r.center.distanceToSqr(p.position())<=24*24);}
+    public static boolean fighting(ServerPlayer p){return active.entrySet().stream().anyMatch(e->e.getKey().level()==p.level()&&e.getKey().isAlive()&&e.getKey().getTags().contains(K)&&e.getValue().bar.getPlayers().contains(p)&&p.distanceTo(e.getKey())<=32);}
+    public static boolean fightingAny(ServerPlayer p){return active.entrySet().stream().anyMatch(e->e.getKey().level()==p.level()&&e.getKey().isAlive()&&!e.getKey().getTags().contains(STOP)&&e.getValue().bar.getPlayers().contains(p)&&p.distanceTo(e.getKey())<=32);}
+    public static boolean posingAgainstRam(ServerPlayer p){return active.entrySet().stream().anyMatch(e->e.getKey().level()==p.level()&&e.getKey().isAlive()&&e.getKey().getTags().contains(BOAR)&&e.getValue().rush!=null&&p.distanceTo(e.getKey())<=5);}
+
     static final Map<Mob,Integer> giants=new HashMap<>();
     static void tick(ServerLevel l){
+        frogRains.removeIf(r->r.level==l&&r.expires<=l.getGameTime());
         for(var g:List.copyOf(giants.keySet()))if(g.level()==l&&giants.merge(g,-1,Integer::sum)<=0){
             var scale=g.getAttribute(Attributes.SCALE);
             scale.setBaseValue(scale.getBaseValue()/5);
+            VisualGestures.emit(g,"shrink");
             giants.remove(g);
         }
         for(var p:l.players()){
@@ -152,7 +164,7 @@ public final class BossSystem {
                     var v=p.getLookAngle();
                     l.sendParticles(new ItemParticleOption(ParticleTypes.ITEM,new ItemStack(Items.ROTTEN_FLESH)),
                         p.getX()+v.x,p.getEyeY()-.3,p.getZ()+v.z,30,.25,.2,.25,.14);
-                    p.playSound(net.minecraft.sounds.SoundEvents.PLAYER_BURP,1,.6f);
+                    Core.sound(p,"player.vomit");
                     Core.win(p,89);
                 }
             }
@@ -167,12 +179,13 @@ public final class BossSystem {
                     f.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING,500));
                     l.addFreshEntity(f);
                 }
-                Core.win(p,149); frogUntil=l.getGameTime()+300;
+                Core.win(p,149); frogRains.add(new FrogRain(l,p.position(),l.getGameTime()+300));
             }
         }
         for(var m:List.copyOf(active.keySet()))if(m.level()==l&&m.isAlive()&&active.containsKey(m))active.get(m).fight(l,m);
     }
     void fight(ServerLevel l,Mob m){
+        if(Stands.frozen(m))return;
         boolean k=m.getTags().contains(K);
         bar.setProgress(m.getHealth()/m.getMaxHealth());
         for(var p:List.copyOf(bar.getPlayers()))if(p.level()!=l||p.distanceTo(m)>36||!p.isAlive())bar.removePlayer(p);
@@ -187,11 +200,12 @@ public final class BossSystem {
         if(k)for(var papa:l.getEntitiesOfClass(Mob.class,m.getBoundingBox().inflate(10),x->x.getTags().contains("nadya_papa"))){
             var scale=papa.getAttribute(Attributes.SCALE);
             double old=scale.getBaseValue();
-            if(giants.put(papa,20)==null)scale.setBaseValue(old*5);
+            if(giants.put(papa,20)==null){scale.setBaseValue(old*5);VisualGestures.emit(papa,"grow");}
             m.invulnerableTime=0;
-            for(var p:bar.getPlayers())Core.win(p,96);
             papa.swing(InteractionHand.MAIN_HAND);
+            VisualGestures.emit(papa,"attack");
             m.hurtServer(l,papa.damageSources().mobAttack(papa),10000);
+            if(!m.isAlive())for(var witness:bar.getPlayers())Core.win(witness,96);
             return;
         }
         var target=bar.getPlayers().stream().min(Comparator.comparingDouble(p->m.distanceTo(p))).orElse(null);
@@ -200,18 +214,20 @@ public final class BossSystem {
         if(m.getTags().contains(STOP)){
             rush=null;age=0;
             for(var p:bar.getPlayers())if(p.distanceTo(m)<8&&!p.isShiftKeyDown()&&p.position().distanceToSqr(new Vec3(p.xo,p.yo,p.zo))>.0001){
-                m.removeTag(STOP);Core.win(p,74);break;
+                m.removeTag(STOP);Core.win(p,74);VisualGestures.emit(m,"wake");Core.sound(p,"boss.wake");break;
             }
             return;
         }
         Vec3 dir=target.position().subtract(m.position()).multiply(1,0,1).normalize();
         m.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,target.getEyePosition());
         if(k&&age%80==0){
+            VisualGestures.emit(m,"chat_cast");
             int i=l.random.nextInt(7);
             for(var p:bar.getPlayers()){
                 p.sendSystemMessage(Component.literal("<"+p.getScoreboardName()+"> Твоей следующей фразой будет… "+lines[i]));
                 Core.win(p,144);
                 p.sendSystemMessage(Component.literal("<Каралюнец> "+lines[i]));
+                Core.sound(p,"boss.chat_attack");
                 p.addTag("nadya_line"+i);
                 if(java.util.stream.IntStream.range(0,7).allMatch(j->p.getTags().contains("nadya_line"+j)))Core.win(p,86);
                 if(i==4)p.addTag("nadya_insult");
@@ -221,13 +237,14 @@ public final class BossSystem {
                 if(p.hurtServer(l,m.damageSources().mobAttack(m),3+i)&&i==0)Core.win(p,79);
             }
         }
-        if(!k&&age%65==35)rush=dir;
+        if(!k&&age%65==30)VisualGestures.emit(m,"ram_telegraph");
+        if(!k&&age%65==35){rush=dir;VisualGestures.emit(m,"ram");}
         if(!k&&age%65==0)rush=null;
         if(rush!=null&&m.distanceTo(target)<2.2){
             if(target.hurtServer(l,m.damageSources().mobAttack(m),10)){
                 target.knockback(2,-rush.x,-rush.z);
                 target.push(0,.65,0);target.hurtMarked=true;
-                target.addTag("nadya_launched");Core.win(target,69);
+                target.addTag("nadya_launched");Core.win(target,69);Core.sound(target,"boss.ram");
             }
             rush=null;
         }

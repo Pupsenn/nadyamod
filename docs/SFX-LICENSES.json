@@ -1,0 +1,172 @@
+[
+  {
+    "event": "nadyamod:embroidery.stitch",
+    "file": "sounds/embroidery/stitch.ogg",
+    "description": "Soft fabric pull and thread click",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.22,
+    "sha256": "042d32ab3ea0c999eade7fae597fce65636c16f979d0f7dbc20b445b2e063cb1"
+  },
+  {
+    "event": "nadyamod:boss.ram",
+    "file": "sounds/boss/ram.ogg",
+    "description": "Fast hoof-like impacts, air rush, heavy collision",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.72,
+    "sha256": "f3c6ab09eca13b9ebd9218bf00060aed52ee4b423d9a2d528c4e338c60c317fe"
+  },
+  {
+    "event": "nadyamod:boss.stun",
+    "file": "sounds/boss/stun.ogg",
+    "description": "Disorienting metallic ringing after impact",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.63,
+    "sha256": "7fa4183945e993f1d6b2ac9c750a51ab22ff05f273cc7ee3615afef16499c625"
+  },
+  {
+    "event": "nadyamod:boss.wake",
+    "file": "sounds/boss/wake.ogg",
+    "description": "Rumbling wake-up and movement",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.74,
+    "sha256": "91018ba7de4bcf22d16394355fbcb7aa54b5ccc22bcaed91addd9912ff9979f1"
+  },
+  {
+    "event": "nadyamod:boss.chat_attack",
+    "file": "sounds/boss/chat_attack.ogg",
+    "description": "Rapid clicks and electronic glitch, no spoken samples",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.48,
+    "sha256": "814caab55bb71d1236808d9ce6d3485e8bc9625a95880914618bcfe66bee5fa4"
+  },
+  {
+    "event": "nadyamod:player.vomit",
+    "file": "sounds/player/vomit.ogg",
+    "description": "Stylized wet gurgling and splatter",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.9,
+    "sha256": "27c3280fd6b0bf583a9e74dd868564bd0075c0599b4a76cfb99de9a36f534f16"
+  },
+  {
+    "event": "nadyamod:stand.summon",
+    "file": "sounds/stand/summon.ogg",
+    "description": "Airy supernatural summon, original non-melodic sweep",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.68,
+    "sha256": "da1f334941162517a4226331d11e40beedf468e8cba5ab7d9d2850d5ace62316"
+  },
+  {
+    "event": "nadyamod:stand.pose",
+    "file": "sounds/stand/pose.ogg",
+    "description": "Sharp dramatic pose swish and snap",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.39,
+    "sha256": "8fec2d8aa0ad8f704e756b355e0cad14ee577fb9310a5978382c6abce6981f1a"
+  },
+  {
+    "event": "nadyamod:mge.golem_hurt",
+    "file": "sounds/mge/golem_hurt.ogg",
+    "description": "Stone-bodied creature taking damage; nonverbal",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.31,
+    "sha256": "e12f7b17b2b97f72bf2d76f6b1331743da90fd1105f62fb7a4ad2202307fab19"
+  },
+  {
+    "event": "nadyamod:mge.golem_attack",
+    "file": "sounds/mge/golem_attack.ogg",
+    "description": "Heavy swing then stone impact; nonverbal",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.62,
+    "sha256": "806fc830b871d14b5103b2ea9e802c0fbe4c98aaef7900d0da0e8744f292ab72"
+  },
+  {
+    "event": "nadyamod:mge.golem_death",
+    "file": "sounds/mge/golem_death.ogg",
+    "description": "Crumbling stone creature with falling debris",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 1.02,
+    "sha256": "971e750ef4dca9f47fad020c4934cedbfffc322b102e34f96c8ed4cdd1cac952"
+  },
+  {
+    "event": "nadyamod:stand.joseph_react",
+    "file": "sounds/stand/joseph_react.ogg",
+    "description": "Original surprised cartoon squeak, no voice imitation or quote",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.45,
+    "sha256": "4f2b7f34c8b82415bf141d37ab2f0d2b69c1cb5930b09b6a463fb73b66f94401"
+  },
+  {
+    "event": "nadyamod:economy.bet",
+    "file": "sounds/economy/bet.ogg",
+    "description": "Soft button tap and confirmed stake click",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.19,
+    "sha256": "6b9b9c3c45bfdb16b10589ba70b11d247c5b5bebb54ec0860a2b65b976136793"
+  },
+  {
+    "event": "nadyamod:economy.win",
+    "file": "sounds/economy/win.ogg",
+    "description": "Bright abstract success sparkle, non-melodic",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.38,
+    "sha256": "c7e43276a9e9b368c7c6b0dca0e9eac2c6d35135c0f23b0962836ec4b30f891e"
+  },
+  {
+    "event": "nadyamod:economy.loss",
+    "file": "sounds/economy/loss.ogg",
+    "description": "Short muted falling sound on loss",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.31,
+    "sha256": "e14189825e4d9ee25822bef9a9b81c13f5f6af9c8cdcfd95c272e9319b760f1c"
+  },
+  {
+    "event": "nadyamod:economy.error",
+    "file": "sounds/economy/error.ogg",
+    "description": "Dry two-part error chatter, no tonal melody",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.25,
+    "sha256": "aecb876f33d13eeaa588224e41270cd7761737c96d95456b76e9643affb4737f"
+  },
+  {
+    "event": "nadyamod:pizza.bite",
+    "file": "sounds/pizza/bite.ogg",
+    "description": "Crisp baked-crust bite",
+    "author": "Generated original procedural sound design for NadyaMod",
+    "license": "CC0-1.0",
+    "source": "build_sfx.py (seed 411925); no external samples or music",
+    "duration_seconds": 0.28,
+    "sha256": "938296a3e9a0d7f105cd615f90e276cd7245015b95d590756a87438ec1506b2e"
+  }
+]

@@ -6,10 +6,19 @@ import net.minecraft.resources.*;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.*;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import java.util.*;
 
 public final class Core {
     public static final Map<String, Item> items = new LinkedHashMap<>();
+    public static final List<String> SFX=List.of("embroidery.stitch","boss.ram","boss.stun","boss.wake","boss.chat_attack","player.vomit","stand.summon","stand.pose","mge.golem_hurt","mge.golem_attack","mge.golem_death","stand.joseph_react","economy.bet","economy.win","economy.loss","economy.error","pizza.bite");
+    private static final Map<String,SoundEvent> sfx=new HashMap<>();
+    public static SoundEvent effect(String event){return Objects.requireNonNull(sfx.get(event),event);}
+    public static void sound(ServerPlayer p,String event){
+        var sound=sfx.get(event);
+        if(sound!=null)p.level().playSound(null,p.blockPosition(),sound,SoundSource.PLAYERS,1f,1f);
+    }
     public static ResourceLocation id(String key){return ResourceLocation.fromNamespaceAndPath("nadyamod",key);}
     public static Item item(String name){return Objects.requireNonNull(items.get(name), name);}
     public static void win(ServerPlayer p,int n){
@@ -53,13 +62,22 @@ public final class Core {
         return it;
     }
     static void init(){
+        for(String event:SFX)sfx.put(event,Registry.register(BuiltInRegistries.SOUND_EVENT,id(event),SoundEvent.createVariableRangeEvent(id(event))));
         for(String name:"money phone needle hoop canvas embroidery tapestry photo femboy arrow disc mask red_stone ball".split(" ")){
             var b=new Item.Properties();
             if("needle".equals(name)) b.durability(2048);
             else if("ball".equals(name)) b.durability(512);
             else if(!Set.of("money","photo","femboy","canvas","arrow").contains(name)) b.stacksTo(1);
             if(name.equals("mask")) b.equippable(EquipmentSlot.HEAD);
-            add(name,b,Item::new);
+            if(name.equals("arrow"))add(name,b,StandArtifacts.Arrow::new);
+            else if(name.equals("ball"))add(name,b,StandArtifacts.Ball::new);
+            else if(name.equals("hoop")||name.equals("canvas"))add(name,b,props->new Item(props){
+                @Override public void onCraftedBy(ItemStack stack,net.minecraft.world.entity.player.Player player){
+                    super.onCraftedBy(stack,player);
+                    if(player instanceof ServerPlayer p)win(p,name.equals("hoop")?44:45);
+                }
+            });
+            else add(name,b,Item::new);
         }
         add("glasses",new Item.Properties().stacksTo(1).equippable(EquipmentSlot.HEAD),Item::new);
         for(int i=0;i<16;i++) add("thread_"+i,new Item.Properties(),Item::new);

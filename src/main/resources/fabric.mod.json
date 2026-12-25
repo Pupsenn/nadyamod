@@ -1,39 +1,43 @@
 {
-	"schemaVersion": 1,
-	"id": "nadyamod",
-	"version": "${version}",
-	"name": "NadyaMod",
-	"description": "Тейку, Каралюнец, вышивание и необычные приключения.",
-	"authors": [
-		"Pupsenn"
-	],
-	"contact": {
-		"homepage": "https://github.com/Pupsenn/nadyamod",
-		"sources": "https://github.com/Pupsenn/nadyamod"
-	},
-	"license": "CC0-1.0",
-	"icon": "assets/nadyamod/icon.png",
-	"environment": "*",
-	"entrypoints": {
-		"fabric-gametest": ["me.vitalevich.NadyaChecks"],
-		"main": [
-			"me.vitalevich.NadyaMod"
-		],
-		"client": [
-			"me.vitalevich.client.NadyaModClient"
-		]
-	},
-	"mixins": [
-		"nadyamod.mixins.json",
-		{
-			"config": "nadyamod.client.mixins.json",
-			"environment": "client"
-		}
-	],
-	"depends": {
-		"fabricloader": ">=0.20.1",
-		"minecraft": "1.21.8",
-		"java": ">=21",
-		"fabric-api": "*"
-	}
+  "schemaVersion": 1,
+  "id": "nadyamod",
+  "version": "${version}",
+  "name": "NadyaMod",
+  "description": "Тейку, Каралюнец, вышивание и необычные приключения.",
+  "authors": [
+    "Pupsenn"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Pupsenn/nadyamod",
+    "sources": "https://github.com/Pupsenn/nadyamod"
+  },
+  "license": "CC0-1.0",
+  "icon": "assets/nadyamod/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "me.vitalevich.NadyaChecks",
+      "me.vitalevich.NadyaIndependentChecks"
+    ],
+    "main": [
+      "me.vitalevich.NadyaMod"
+    ],
+    "client": [
+      "me.vitalevich.client.NadyaModClient"
+    ]
+  },
+  "mixins": [
+    "nadyamod.mixins.json",
+    {
+      "config": "nadyamod.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "1.21.8",
+    "java": ">=21",
+    "fabric-api": "*",
+    "geckolib": ">=5.2.2"
+  }
 }

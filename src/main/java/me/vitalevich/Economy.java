@@ -33,7 +33,8 @@ public final class Economy {
     public static class Account {
         public int asset, stake, direction, streak, cash;
         public long due, net, signedAt;
-        int books, royalties, profits, fee;
+        int books, royalties, profits, fee, reservedFee;
+        boolean royaltyAtBet;
         boolean all;
         public String history="";
         void save(ServerPlayer p){
@@ -61,7 +62,7 @@ public final class Economy {
         if(b==null)return;
         Account a=get(p);
         a.cap(balance(p));
-        a.fee=nick.equalsIgnoreCase(p.getGameProfile().getName())?500:5;
+        a.fee=!nick.isBlank()&&nick.equals(p.getGameProfile().getName())?500:5;
         a.signedAt=System.currentTimeMillis();
         a.royalties+=a.fee;
         a.books++;
@@ -93,21 +94,26 @@ public final class Economy {
         a.save(p);
     }
 
+    static int payout(int stake,boolean success){return success?Math.multiplyExact(stake,2):0;}
     static int trade(ServerPlayer p,int choice,int size){
-        if(!p.isAlive()||p.isSpectator()||!p.isHolding(item("phone")))return 0;
+        if(!p.isAlive()||p.isSpectator()||!p.isHolding(item("phone"))||choice<-ASSETS.length||choice>ASSETS.length)return 0;
         Account a=get(p);
         if(choice==0){win(p,24);a.send(p,false);return 1;}
         int total=balance(p);
         if(size==0)size=total;
-        if(a.stake!=0||size<=0||size>total||p.getTags().size()>=1024||!pay(p,size))return 0;
+        if(a.stake!=0||size<=0||size>total||p.getTags().size()>=1024||!pay(p,size)){Core.sound(p,"economy.error");return 0;}
         a.cap(total);
         a.stake=size;
         a.asset=Math.abs(choice)-1;
         a.direction=Integer.signum(choice);
         a.all=size==total;
-        a.due=System.currentTimeMillis()+10000;
+        long started=System.currentTimeMillis();
+        a.royaltyAtBet=a.fee>0&&a.royalties>=a.fee&&size>=a.fee&&started-a.signedAt>=0&&started-a.signedAt<=60000;
+        a.reservedFee=a.royaltyAtBet?a.fee:0;
+        a.due=started+10000;
         a.save(p);
         win(p,25);
+        Core.sound(p,"economy.bet");
         if(a.all)win(p,30);
         if(fighting.test(p))win(p,170);
         a.send(p,false);
@@ -122,14 +128,16 @@ public final class Economy {
         a.streak=success?Math.max(0,a.streak)+1:Math.min(0,a.streak)-1;
         if(success){
             a.profits+=n;
-            give(p,"money",2*n);
+            give(p,"money",payout(n,true));
             win(p,26);
+            Core.sound(p,"economy.win");
             if(a.streak>=3)win(p,28);
         }else{
-            if(n>=a.fee && a.royalties>=a.fee && a.due-a.signedAt<=60000)win(p,32);
+            if(a.royaltyAtBet&&a.reservedFee>0&&n>=a.reservedFee)win(p,32);
             a.profits=Math.max(0,a.profits-Math.max(0,n-a.royalties));
             a.royalties=Math.max(0,a.royalties-n);
             win(p,27);
+            Core.sound(p,"economy.loss");
             if(a.streak<=-3)win(p,29);
             if(a.all)win(p,31);
         }
@@ -137,6 +145,7 @@ public final class Economy {
         p.sendSystemMessage(Component.literal(result));
         a.history=result+"   "+a.history.split("   ")[0];
         a.stake=0;
+        a.royaltyAtBet=false;a.reservedFee=0;
         a.save(p);
         a.send(p,false);
     }

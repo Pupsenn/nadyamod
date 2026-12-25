@@ -37,6 +37,7 @@ public final class NadyaModClient implements ClientModInitializer {
     public void onInitializeClient(){
         EconomyClient.init();
         EmbroideryClient.init();
+        net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(me.vitalevich.StandArtifacts.BALL,net.minecraft.client.renderer.entity.ThrownItemRenderer::new);
         PetsClient.init();
         LiteratureClient.init(); for(int i=0;i<5;i++)
             keys[i]=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.nadyamod."+ops[i],codes[i],"NadyaMod"));
@@ -52,7 +53,7 @@ public final class NadyaModClient implements ClientModInitializer {
     public static boolean posing(int id){return poses.getOrDefault(id,0)>clock;}
     public static void trigger(int n){
         var c=Minecraft.getInstance().getConnection();
-        if(c!=null&&sent.add(n))c.sendCommand("nadya_trigger "+n);
+        if(c!=null&&n==147)c.sendCommand("nadya_trigger 147");
     }
     public static void sound(String key,SoundEvent fallback){
         var sm=Minecraft.getInstance().getSoundManager();
@@ -62,13 +63,13 @@ public final class NadyaModClient implements ClientModInitializer {
     private static void voice(int n){
         String[] clips={"oh_my_god","holy","oh_no","nice"};
         String[] captions={"OH MY GOD!","HOLY!","OH NO!","NICE!"};
-        sound(clips[n],SoundEvents.EXPERIENCE_ORB_PICKUP);
+        sound("stand.joseph_react",SoundEvents.EXPERIENCE_ORB_PICKUP);
         Minecraft.getInstance().player.displayClientMessage(Component.literal(captions[n]),true);
         voiceMask|=1<<n;
         if(voiceMask==15)trigger(153);
     }
     private static boolean boar(Entity e){
-        return e.getTags().contains("nadya_boar")||e.getType()==EntityType.PIG&&e.hasCustomName()
+        return e.getTags().contains("nadya_boar")||(e.getType()==EntityType.PIG||e.getType()==EntityType.GOAT)&&e.hasCustomName()
             &&e.getName().getString().equals("Дикий кабан");
     }
     private static boolean boss(Entity e){
@@ -103,7 +104,7 @@ public final class NadyaModClient implements ClientModInitializer {
                 if(i<4)p.connection.sendCommand("stand "+ops[i]);
                 else if(clock-poseAt>=15){
                     poseAt=clock;poses.put(p.getId(),clock+82);
-                    trigger(147);sound("pose",SoundEvents.ARMOR_EQUIP_IRON.value());
+                    trigger(147);sound("stand.pose",SoundEvents.ARMOR_EQUIP_IRON.value());
                 }
             }
             int dt=clock-poseAt;

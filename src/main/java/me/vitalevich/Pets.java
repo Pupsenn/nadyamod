@@ -70,9 +70,11 @@ public final class Pets {
         }
         @Override protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
             super.dropCustomDeathLoot(level, source, recentlyHit);
-            spawnAtLocation(level, Core.item("needle"));
+            var needle=new net.minecraft.world.item.ItemStack(Core.item("needle"));
+            net.minecraft.world.item.component.CustomData.update(DataComponents.CUSTOM_DATA,needle,t->t.putBoolean("nadya_elisey_needle",true));
+            spawnAtLocation(level,needle);
             spawnAtLocation(level, Core.item("femboy"));
-            if (source.getEntity() instanceof ServerPlayer p) Core.win(p, 106);
+
         }
     }
 
@@ -86,7 +88,7 @@ public final class Pets {
         }
         @Override public void tame(Player player) {
             super.tame(player);
-            if (player instanceof ServerPlayer p) collect(p, 100);
+            if (player instanceof ServerPlayer p){collect(p,100);VisualGestures.emit(this,"tame");}
         }
         @Override public Cat getBreedOffspring(ServerLevel level, AgeableMob other) {
             Puff baby = PUFF.create(level, EntitySpawnReason.BREEDING);

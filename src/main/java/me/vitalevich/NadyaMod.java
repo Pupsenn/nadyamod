@@ -31,13 +31,16 @@ public class NadyaMod implements ModInitializer {
 
     @Override public void onInitialize(){
         Core.init();
+        StandArtifacts.init();
+        VisualGestures.init();
         Drinks.init();
         Pets.init();
         BossSystem.init();
-        Economy.fighting=p->BossSystem.active.keySet().stream().anyMatch(m->m.level()==p.level()&&m.getTags().contains(BossSystem.K)&&p.distanceTo(m)<40);
+        Economy.fighting=BossSystem::fighting;
         Economy.init();
         Embroidery.init();
         Stands.init();
+        NadyaMoments.init();
         Places.init();
         Gallery.init();
         Literature.init();
@@ -69,16 +72,14 @@ public class NadyaMod implements ModInitializer {
                 if(glasses(p)){win(p,2);blurry.remove(p);}
                 else if(blurry.merge(p,1,Integer::sum)>=1200)win(p,3);
                 if(p.getInventory().countItem(item("raspberry"))>0)win(p,4);
-                if(p.getInventory().countItem(item("photo"))>0)win(p,73);
+
                 if(p.getTags().contains("nadya_dragon")&&!done(p,180)&&Arrays.stream(goals).allMatch(n->done(p,n)))win(p,180);
             }
         });
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("nadya_trigger")
             .then(Commands.argument("id",IntegerArgumentType.integer(1,180)).executes(ctx->{
                 int n=IntegerArgumentType.getInteger(ctx,"id");
-                if(!Set.of(146,147,148,150,151,153,155).contains(n))return 0;
-                win(ctx.getSource().getPlayerOrException(),n);
-                return 1;
+                return n==147&&NadyaMoments.pose(ctx.getSource().getPlayerOrException())?1:0;
             }))));
     }
 }

@@ -23,6 +23,14 @@ jobs:
         run: chmod +x ./gradlew
       - name: build
         run: ./gradlew build
+      - name: dedicated Fabric GameTests
+        timeout-minutes: 10
+        run: ./gradlew runNadyaTest --no-daemon --no-configuration-cache
+      - name: validate packaged resources
+        run: |
+          jar=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -print | sort | head -n 1)
+          test -n "$jar"
+          python3 qa/validate_nadya_jar.py --canonical qa/advancement_contract.json "$jar"
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:

@@ -29,7 +29,8 @@ public class Drinks extends Item {
     static final Map<ServerPlayer,Long> matcha=new WeakHashMap<>();
     static boolean quick(ServerPlayer p){return matcha.getOrDefault(p,0L)>p.level().getGameTime();}
     static final Map<ServerPlayer,Deque<Long>> cups=new WeakHashMap<>();
-    static final Map<ServerPlayer,Long> sleep=new WeakHashMap<>(), delayed=new WeakHashMap<>();
+    static final Map<ServerPlayer,Long> sleep=new WeakHashMap<>(), delayed=new WeakHashMap<>(), teaUntil=new WeakHashMap<>();
+    public static boolean teaBoost(ServerPlayer p){return teaUntil.getOrDefault(p,0L)>p.level().getGameTime();}
     static final String[] lore={"0% железа будет усвоено","Хорошо размешали","Куплено на доходы от летописи","Приятного чаепития, Джорно"};
     Drinks(Properties p,String n){super(p);name=n;}
     static void init(){
@@ -60,7 +61,12 @@ public class Drinks extends Item {
             }
         });
         add("raspberry",new Item.Properties().food(Foods.SWEET_BERRIES),p->new BlockItem(bush,p));
-        for(int i=0;i<6;i++)add("pizza_"+i,new Item.Properties().food(new FoodProperties.Builder().nutrition(Math.min(20,14+i*2)).saturationModifier(.6f).build()),Item::new);
+        for(int i=0;i<6;i++){
+            String name="pizza_"+i;
+            var key=ResourceKey.create(Registries.BLOCK,id(name));
+            var pizza=Registry.register(BuiltInRegistries.BLOCK,key,new PizzaBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.CAKE).setId(key),i));
+            add(name,new Item.Properties(),p->new BlockItem(pizza,p));
+        }
         UseEntityCallback.EVENT.register((p,l,hand,e,hit)->{
             if(e instanceof net.minecraft.world.entity.animal.Cow cow&&!cow.isBaby()&&p.getItemInHand(hand).is(Items.GLASS_BOTTLE)&&!p.isSpectator()){
                 if(!l.isClientSide())p.setItemInHand(hand,ItemUtils.createFilledResult(p.getItemInHand(hand),p,new ItemStack(item("milk"))));
@@ -68,21 +74,28 @@ public class Drinks extends Item {
             }
             return InteractionResult.PASS;
         });
+        EntitySleepEvents.START_SLEEPING.register((entity,pos)->{
+            if(entity instanceof ServerPlayer player&&sleep.getOrDefault(player,0L)>player.level().getGameTime()){
+                long time=Math.floorMod(player.level().getDayTime(),24000L);
+                if(Math.abs(time-6000)<=100)win(player,21);
+            }
+        });
         EntitySleepEvents.ALLOW_SLEEP_TIME.register((p,pos,v)->{
             if(p instanceof ServerPlayer sp&&sleep.getOrDefault(sp,0L)>sp.level().getGameTime()){
-                if(sp.level().isBrightOutside())win(sp,21);
+
                 return InteractionResult.SUCCESS;
             }
             return InteractionResult.PASS;
         });
     }
-    static void boost(ServerPlayer p){
-        for(var effect:List.of(MobEffects.STRENGTH,MobEffects.RESISTANCE,MobEffects.LUCK))p.addEffect(new MobEffectInstance(effect,18000,1));
+    static void boost(ServerPlayer p,int duration){
+        teaUntil.put(p,p.level().getGameTime()+duration);
+        for(var effect:List.of(MobEffects.STRENGTH,MobEffects.RESISTANCE))p.addEffect(new MobEffectInstance(effect,duration,1));
         p.removeEffect(MobEffects.POISON);
     }
     static void tick(ServerPlayer p){
-        if(delayed.getOrDefault(p,Long.MAX_VALUE)<=p.level().getGameTime()){delayed.remove(p);boost(p);}
-        if(p.hasEffect(MobEffects.LUCK)&&p.getEffect(MobEffects.LUCK).getAmplifier()==1)p.removeEffect(MobEffects.POISON);
+        if(delayed.getOrDefault(p,Long.MAX_VALUE)<=p.level().getGameTime()){delayed.remove(p);boost(p,17700);}
+        if(teaBoost(p))p.removeEffect(MobEffects.POISON);
     }
     @Override public ItemStack finishUsingItem(ItemStack s,Level l,LivingEntity e){
         if(e instanceof ServerPlayer p){
@@ -105,10 +118,11 @@ public class Drinks extends Item {
                     case 2->{int before=BossSystem.cortisol(p);BossSystem.calm(p,35);if(before>0)win(p,90);}
                     case 3->{
                         if(p.getOffhandItem().is(Items.SPONGE)){
-                            p.getOffhandItem().shrink(1);p.getInventory().placeItemBackInInventory(new ItemStack(Items.WET_SPONGE));boost(p);win(p,22);
+                            p.getOffhandItem().shrink(1);p.getInventory().placeItemBackInInventory(new ItemStack(Items.WET_SPONGE));delayed.remove(p);boost(p,18000);win(p,22);
                         }else{
                             for(var effect:List.of(MobEffects.NAUSEA,MobEffects.POISON,MobEffects.BLINDNESS))p.addEffect(new MobEffectInstance(effect,300,effect==MobEffects.NAUSEA?1:0));
                             delayed.put(p,now+300);
+                            Core.sound(p,"player.vomit");
                         }
                     }
                 }

@@ -11,6 +11,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -34,6 +37,9 @@ public final class Gallery {
     private static final java.util.Map<net.minecraft.world.item.Item,Integer> indices = new java.util.IdentityHashMap<>();
     private static final String TRACK = "nadya_heard_";
     private static final String ART = "nadya_hung_";
+    private static final String OWN = "nadya_owned_";
+    private static final String VARIANT = "nadya_photo_variant";
+    private static final String BOAR_PHOTO = "nadya_boar_photo";
     private static final int RANGE = 32;
 
     // Vanilla inserts the record after UseBlockCallback. Confirm the actual song next tick.
@@ -71,7 +77,7 @@ public final class Gallery {
             if (!l.mayInteract(p,wall) || !l.mayInteract(p,target) ||
                     !p.mayUseItemAt(target,side,stack) || !l.getWorldBorder().isWithinBounds(target))
                 return InteractionResult.FAIL;
-            String name = special ? "femboy" : photo(p);
+            String name = special ? "femboy" : variant(p,stack);
             var key = ResourceKey.create(Registries.PAINTING_VARIANT,id(name));
             var variant = l.registryAccess().lookupOrThrow(Registries.PAINTING_VARIANT).get(key);
             if (variant.isEmpty()) return InteractionResult.FAIL;
@@ -79,11 +85,12 @@ public final class Gallery {
             if (!painting.survives() || !l.addFreshEntity(painting)) return InteractionResult.FAIL;
             painting.playPlacementSound();
             l.gameEvent(p,GameEvent.ENTITY_PLACE,target);
+            acquired(p,name,stack);
             stack.consume(1,p);
             p.addTag(ART + name);
             if (special) win(p,107);
             win(p,163);
-            if (p.getTags().contains(ART+"femboy") && allPhotos(p)) win(p,164);
+            if (collected(p,"femboy") && allPhotos(p)) win(p,164);
             return InteractionResult.SUCCESS;
         });
 
@@ -104,8 +111,11 @@ public final class Gallery {
                 if (p.isSpectator()) continue;
                 var inv = p.getInventory();
                 for (int i=0;i<inv.getContainerSize();i++) {
-                    int disc = index(inv.getItem(i));
+                    ItemStack stack = inv.getItem(i);
+                    int disc = index(stack);
                     if (disc >= 0) collect(p,disc);
+                    if(stack.is(item("photo")))acquired(p,variant(p,stack),stack);
+                    else if(stack.is(item("femboy")))acquired(p,"femboy",stack);
                 }
             }
         });
@@ -134,19 +144,45 @@ public final class Gallery {
         });
     }
 
+    private static boolean collected(ServerPlayer p,String name){return p.getTags().contains(OWN+name)||p.getTags().contains(ART+name);}
     private static boolean allPhotos(ServerPlayer p) {
-        for (int i=1;i<=5;i++) if (!p.getTags().contains(ART+"photo_"+i)) return false;
+        for (int i=1;i<=5;i++) if (!collected(p,"photo_"+i)) return false;
         return true;
     }
 
     // Generic photo drops roll without repeats until the gallery is complete.
-    private static String photo(ServerPlayer p) {
-        int start = p.getRandom().nextInt(5);
+    static String photo(ServerPlayer p) {
+        return choosePhoto(p.getTags(),p.getRandom().nextInt(5));
+    }
+    static String choosePhoto(Set<String> tags,int start) {
+        start=Math.floorMod(start,5);
         for (int i=0;i<5;i++) {
             String name = "photo_"+(1+(start+i)%5);
-            if (!p.getTags().contains(ART+name)) return name;
+            if (!tags.contains(ART+name)&&!tags.contains(OWN+name)) return name;
         }
         return "photo_"+(start+1);
+    }
+
+    public static ItemStack photoDrop(ServerPlayer owner,ServerLevel level){
+        ItemStack stack=new ItemStack(item("photo"));
+        String name=owner==null?"photo_"+(1+level.random.nextInt(5)):photo(owner);
+        setVariant(stack,name,true);
+        return stack;
+    }
+    private static boolean validPhoto(String name){return name.matches("photo_[1-5]");}
+    private static void setVariant(ItemStack stack,String name,boolean fromBoar){
+        CustomData.update(DataComponents.CUSTOM_DATA,stack,tag->{tag.putString(VARIANT,name);if(fromBoar)tag.putBoolean(BOAR_PHOTO,true);});
+        stack.set(DataComponents.CUSTOM_NAME,Component.literal("Фотография №"+name.substring(6)));
+    }
+    private static String variant(ServerPlayer p,ItemStack stack){
+        String name=stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getStringOr(VARIANT,"");
+        if(validPhoto(name))return name;
+        name=photo(p);setVariant(stack,name,false);return name;
+    }
+    private static void acquired(ServerPlayer p,String name,ItemStack stack){
+        p.addTag(OWN+name);
+        if(stack.is(item("photo"))&&stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getBooleanOr(BOAR_PHOTO,false))win(p,73);
+        if(collected(p,"femboy")&&allPhotos(p))win(p,164);
     }
 
     private static int index(ItemStack stack) {

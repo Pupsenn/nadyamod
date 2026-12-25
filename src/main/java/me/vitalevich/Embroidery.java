@@ -61,9 +61,11 @@ public final class Embroidery {
         ServerTickEvents.END_WORLD_TICK.register(level->{
             for(ServerPlayer p:level.players()){
                 if(p.tickCount%20==0){
-                    if(!find(p,"needle").isEmpty())win(p,43);
-                    if(!find(p,"hoop").isEmpty())win(p,44);
-                    if(!find(p,"canvas").isEmpty())win(p,45);
+                    ItemStack needle=find(p,"needle");
+                    if(!needle.isEmpty()){
+                        win(p,43);
+                        if(needle.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getBooleanOr("nadya_elisey_needle",false))win(p,106);
+                    }
                     int colors=0;
                     while(colors<16&&!find(p,"thread_"+colors).isEmpty())colors++;
                     if(colors==16)win(p,49);
@@ -135,7 +137,7 @@ public final class Embroidery {
             give(p,"hoop",1);
             win(p,47);
             if(Drinks.quick(p))win(p,52);
-            if(!p.level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class,p.getBoundingBox().inflate(32),BossSystem::boss).isEmpty())win(p,175);
+            if(BossSystem.fighting(p))win(p,175);
             return;
         }
         byte[] cells=grid(s),bank=read(s,"threads",16),seen=read(s,"worked",256);
@@ -154,6 +156,7 @@ public final class Embroidery {
                 needle.hurtAndBreak(1,p.level(),p,it->{});
             }
             win(p,46);
+            Core.sound(p,"embroidery.stitch");
             long now=p.level().getGameTime();
             if(now-w.last>200)w.since=now;
             w.last=now;

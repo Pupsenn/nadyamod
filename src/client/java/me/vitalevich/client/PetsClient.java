@@ -9,5 +9,6 @@ public final class PetsClient {
     public static void init() {
         EntityRendererRegistry.register(Pets.ELISEY, CowRenderer::new);
         EntityRendererRegistry.register(Pets.PUFF, CatRenderer::new);
+        me.vitalevich.client.geo.GeoRuntime.init();
     }
 }

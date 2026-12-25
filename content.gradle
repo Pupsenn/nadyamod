@@ -7,9 +7,12 @@ def content = tasks.register('generateNadya') {
     def artistItems = file('src/main/resources/assets/nadyamod/textures/item')
     inputs.file titles
     inputs.files fileTree(artistItems)
+    inputs.files fileTree('src/main/resources/assets/nadyamod/sounds')
+    inputs.files fileTree('src/main/resources/assets/nadyamod/textures/block')
     outputs.dir generatedDir
     doLast {
         def root = generatedDir.get().asFile
+        if(root.exists())root.deleteDir()
         def json = { String path, data ->
             def dst = new File(root,path+'.json')
             dst.parentFile.mkdirs()
@@ -36,7 +39,19 @@ def content = tasks.register('generateNadya') {
         'white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black'.split(' ').eachWithIndex{c,i->
             add('thread_'+i,'Нитки • '+c,c+'_dye')
         }
-        ['Сырная','Пепперони','Ветчина и грибы','Четыре сыра','Додо','Мясная'].eachWithIndex{n,i->add('pizza_'+i,'Пицца • '+n,'pumpkin_pie')}
+        ['Сырная','Пепперони','Ветчина и грибы','Четыре сыра','Додо','Мясная'].eachWithIndex{n,i->
+            String key='pizza_'+i
+            add(key,'Пицца • '+n,'pumpkin_pie')
+            lang["block.nadyamod.$key".toString()]='Пицца • '+n
+            def variants=[:]
+            (0..7).each{bite->
+                String model=key+'_'+bite
+                def texture='nadyamod:block/'+key+'_top'
+                json(a+'models/block/'+model,[textures:[top:texture,side:'nadyamod:block/pizza_side',bottom:'nadyamod:block/pizza_bottom',particle:texture],elements:[[from:[1+bite*1.75,0,1],to:[15,2,15],faces:['up':[texture:'#top'],down:[texture:'#bottom'],north:[texture:'#side'],south:[texture:'#side'],east:[texture:'#side'],west:[texture:'#side']]]]])
+                variants["bites=$bite".toString()]=[model:'nadyamod:block/'+model]
+            }
+            json(a+'blockstates/'+key,[variants:variants])
+        }
         def sounds=[:]
         [judas:'Lady Gaga — Judas',bad_romance:'Lady Gaga — Bad Romance',say_so:'Doja Cat — Say So',red:'Doja Cat — Paint The Town Red',
          blood:'Кино — Группа крови',night:'Кино — Спокойная ночь',dream:'Багровый Фантомас — Сон купца',giraffes:'Багровый Фантомас — Электрические жирафы'].each{k,v->
@@ -44,15 +59,23 @@ def content = tasks.register('generateNadya') {
             sounds['music_disc.'+k]=[sounds:[[name:'nadyamod:records/'+k,stream:true]]]
             json(d+'jukebox_song/'+k,[sound_event:[sound_id:'nadyamod:music_disc.'+k],description:[text:v],length_in_seconds:360,comparator_output:10])
         }
+        ['embroidery.stitch','boss.ram','boss.stun','boss.wake','boss.chat_attack','player.vomit','stand.summon','stand.pose','mge.golem_hurt','mge.golem_attack','mge.golem_death','stand.joseph_react','economy.bet','economy.win','economy.loss','economy.error','pizza.bite'].each{event->
+            String path=event.replace('.','/')
+            if(file('src/main/resources/assets/nadyamod/sounds/'+path+'.ogg').isFile())sounds[event]=[sounds:[[name:'nadyamod:'+path]]]
+        }
         json(a+'sounds',sounds)
         lang['block.nadyamod.raspberry_bush']='Куст малины'
         ['ru_ru','en_us'].each{json(a+'lang/'+it,lang)}
-        json(a+'blockstates/raspberry_bush',[variants:(0..3).collectEntries{[('age='+it):[model:'minecraft:block/sweet_berry_bush_stage'+it]]}])
+        (0..3).each { stage ->
+            String key='raspberry_bush_stage'+stage
+            json(a+'models/block/'+key,[parent:'minecraft:block/cross',textures:[cross:'nadyamod:block/'+key]])
+        }
+        json(a+'blockstates/raspberry_bush',[variants:(0..3).collectEntries{[('age='+it):[model:'nadyamod:block/raspberry_bush_stage'+it]]}])
         json(d+'recipe/glasses',[type:'minecraft:crafting_shaped',pattern:['GIG'],key:[G:'minecraft:glass',I:'minecraft:iron_nugget'],result:[id:'nadyamod:glasses']])
         def tabs=[1:'glasses',9:'matcha',23:'phone',33:'money',43:'needle',57:'canvas',68:'photo',78:'bubble_tea',99:'femboy',111:'pizza_0',118:'arrow',144:'mask',156:'record_red',170:'tea']
         def secret=[8,21,22,31,32,38,39,41,42,55,56,66,74,76,77,95,96,110,116,117,148,152,154,155,165,166,167,168,170,172,173,174,175,179]
-        def challenge=[8,20,22,31,32,37,41,42,54,55,56,66,67,76,77,93,94,95,96,110,115,116,117,123,126,127,143,154,155,162,164,179,180]
-        def goal=[3,5,7,18,19,21,28,29,30,36,38,39,40,49,50,51,52,53,62,63,64,65,72,73,74,86,88,89,90,91,92,104,106,107,109,113,119,120,121,122,124,125,148,149,150,152,153,158,159,160,161,163,165,166,167,168]
+        def challenge=[8,20,22,31,32,37,41,42,54,55,56,66,67,76,77,93,94,95,96,110,115,116,117,123,126,127,143,154,155,162,164,167,168,179,180]
+        def goal=[3,5,7,18,19,21,28,29,30,36,38,39,40,49,50,51,52,53,62,63,64,65,72,73,74,86,88,89,90,91,92,104,106,107,109,113,120,121,122,124,125,148,149,150,152,153,158,159,160,161,163,165,166]
         def index=0,tab=1,rows=[:]
         titles.readLines('UTF-8').each{line->
             def n=line.takeWhile{it!=' '}.toInteger()
@@ -74,3 +97,38 @@ def content = tasks.register('generateNadya') {
 processResources.dependsOn content
 tasks.named('sourcesJar') { dependsOn content }
 
+
+// Author art is optional while the art pack is being prepared. Keep stable custom IDs
+// in source, but use the genuine vanilla assets until the corresponding files exist.
+def authorArt = file('src/main/resources/assets/nadyamod/textures')
+def fallback = [
+    'data/nadyamod/painting_variant/femboy.json':['nadyamod:femboy':'minecraft:plant'],
+    'data/nadyamod/painting_variant/photo_1.json':['nadyamod:photo_1':'minecraft:kebab'],
+    'data/nadyamod/painting_variant/photo_2.json':['nadyamod:photo_2':'minecraft:aztec'],
+    'data/nadyamod/painting_variant/photo_3.json':['nadyamod:photo_3':'minecraft:alban'],
+    'data/nadyamod/painting_variant/photo_4.json':['nadyamod:photo_4':'minecraft:aztec2'],
+    'data/nadyamod/painting_variant/photo_5.json':['nadyamod:photo_5':'minecraft:bomb'],
+    'data/nadyamod/cat_variant/grey_tabby.json':['nadyamod:entity/cat/grey_tabby':'minecraft:entity/cat/tabby'],
+    'data/nadyamod/wolf_variant/samoyed.json':['nadyamod:entity/wolf/samoyed':'minecraft:entity/wolf/wolf_snowy','nadyamod:entity/wolf/samoyed_tame':'minecraft:entity/wolf/wolf_snowy_tame','nadyamod:entity/wolf/samoyed_angry':'minecraft:entity/wolf/wolf_snowy_angry']
+]
+def fallbackMissing=[:]
+fallback.each{path, replacements ->
+    def missing = replacements.findAll{custom, vanilla ->
+        def name=custom.substring('nadyamod:'.length())
+        def relative=path.contains('painting_variant')?'painting/'+name:name
+        !new File(authorArt,relative+'.png').isFile()
+    }
+    if(!missing.isEmpty())fallbackMissing[path]=missing
+}
+processResources {
+    inputs.files fileTree(authorArt)
+    fallbackMissing.each{resource,replacements ->
+        filesMatching(resource){
+            // Replace entire quoted IDs, never a prefix of another wolf state.
+            filter { line ->
+                replacements.each{custom, vanilla -> line=line.replace('"'+custom+'"','"'+vanilla+'"')}
+                line
+            }
+        }
+    }
+}

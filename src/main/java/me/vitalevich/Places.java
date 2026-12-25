@@ -47,7 +47,7 @@ public final class Places {
                 for(int i=0;i<sites.positions.size();i++){
                     BlockPos pos=BlockPos.of(sites.positions.get(i));
                     if(pos.closerToCenterThan(p.position(),8))win(p,i==0?9:i==1?111:33);
-                    if(i==0 && pos.offset(3,1,1).closerToCenterThan(p.position(),4))win(p,10);
+
                 }
             }
         });
@@ -61,7 +61,14 @@ public final class Places {
         });
     }
 
+    public static BlockPos locate(ServerPlayer p,String name){
+        int index=switch(name.toLowerCase(java.util.Locale.ROOT)){case "teiku"->0;case "dodo"->1;case "club"->2;default->-1;};
+        if(index<0||p.level()!=p.getServer().overworld())return null;
+        var sites=p.level().getDataStorage().computeIfAbsent(Sites.TYPE);
+        return index<sites.positions.size()?BlockPos.of(sites.positions.get(index)):null;
+    }
     private static void talk(ServerPlayer p,Villager v,int role){
+        VisualGestures.emit(v,"talk");
         p.sendSystemMessage(Component.literal("<"+p.getGameProfile().getName()+"> Твоей следующей фразой будет… "+LINES[role]));
         p.sendSystemMessage(Component.literal("<"+NAMES[role]+"> "+LINES[role]));
         win(p,144);
@@ -181,7 +188,7 @@ public final class Places {
                 top=Math.max(top,y);
                 low=Math.min(low,y);
             }
-            if(top+7>l.getMaxY() || low<=l.getMinY() || (attempt<6 && top-low>4))return;
+            if(top+7>l.getMaxY() || low<=l.getMinY() || top-low>4)return;
             BlockPos base=new BlockPos(x,top,z);
             build(l,base,kind);
             positions.add(base.asLong());
@@ -199,7 +206,7 @@ public final class Places {
             BlockPos floor=o.offset(x,0,z);
             boolean wall=Math.abs(x)==5||Math.abs(z)==5;
             if(wall && (Math.abs(x)==5 || x%2==0)){
-                for(int h=1;h<=32 && !l.getBlockState(floor.below(h)).isSolid();h++)
+                for(int h=1;h<=32 && l.getBlockState(floor.below(h)).isAir();h++)
                     put(l,floor.below(h),Blocks.STONE_BRICKS);
             }
             put(l,floor,Blocks.BIRCH_PLANKS);
@@ -213,7 +220,7 @@ public final class Places {
         for(int x=-1;x<=1;x++){
             BlockPos entry=o.offset(x,0,6);
             int h=1;
-            while(h<=32 && !l.getBlockState(entry.below(h)).isSolid())h++;
+            while(h<=32 && l.getBlockState(entry.below(h)).isAir())h++;
             while(--h>0)put(l,entry.below(h),Blocks.SCAFFOLDING);
         }
         for(int x=-3;x<=3;x++)put(l,o.offset(x,1,-1),kind==2?Blocks.BOOKSHELF:Blocks.SMOOTH_QUARTZ);
