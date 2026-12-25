@@ -22,7 +22,7 @@ import software.bernie.geckolib.renderer.base.GeoRenderState;
 /** A client-only visual replacement; never mutates the entity or its vanilla AI. */
 public final class GeoVisualRenderer extends GeoReplacedEntityRenderer<GeoVisualRenderer.Actor, LivingEntity, GeoVisualRenderer.State> {
     private static final DataTicket<String> ACT = DataTicket.create("nadya_visual_action", String.class);
-    private static final DataTicket<Integer> EVENT = DataTicket.create("nadya_visual_event", Integer.class);
+    private static final DataTicket<Long> EVENT = DataTicket.create("nadya_visual_event", Long.class);
     private final String assetId;
     private final boolean stand;
 
@@ -40,7 +40,7 @@ public final class GeoVisualRenderer extends GeoReplacedEntityRenderer<GeoVisual
 
     @Override public void addRenderData(Actor actor, LivingEntity entity, State renderState) {
         String desired;
-        int event = -1;
+        long event = -1;
         if (stand) {
             var visual = GeoRuntime.standFor(entity.getId());
             desired = visual == null ? "idle" : GeoAssetContract.action(visual.action());
@@ -91,10 +91,10 @@ public final class GeoVisualRenderer extends GeoReplacedEntityRenderer<GeoVisual
         @Override public AnimatableInstanceCache getAnimatableInstanceCache(){ return cache; }
         @Override public double getTick(Object entity){return entity instanceof LivingEntity living ? living.tickCount : 0;}
         @Override public void registerControllers(AnimatableManager.ControllerRegistrar registrar) {
-            int[] previousEvent = {-1};
+            long[] previousEvent = {-1};
             registrar.add(new AnimationController<Actor>("nadya", 2, test -> {
                 String state = test.getDataOrDefault(ACT,"idle");
-                int event = test.getDataOrDefault(EVENT,-1);
+                long event = test.getDataOrDefault(EVENT,-1L);
                 if(event >= 0 && event != previousEvent[0]) test.resetCurrentAnimation();
                 previousEvent[0] = event;
                 RawAnimation raw = RawAnimation.begin();

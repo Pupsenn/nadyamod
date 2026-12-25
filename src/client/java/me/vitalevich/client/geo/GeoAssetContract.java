@@ -47,6 +47,9 @@ public final class GeoAssetContract {
         if (!found.contains("idle")) return null;
         return desired != null && states(id).contains(desired) && found.contains(desired) ? desired : "idle";
     }
+    public static boolean acceptsGesture(String state) {
+        return Set.of("stunned","wake","ram_telegraph","ram","chat_cast","grow","attack","shrink","talk","tame").contains(state);
+    }
     public static boolean looping(String state) { return switch(state) {
         case "idle", "walk", "run", "sit", "stunned" -> true; default -> false;
     }; }

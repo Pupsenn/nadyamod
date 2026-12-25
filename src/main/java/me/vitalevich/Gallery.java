@@ -137,10 +137,7 @@ public final class Gallery {
             if (attacker == null) return;
             if (entity instanceof ServerPlayer p && attacker.getTags().contains("nadya_karalyunets")
                     && (nearby(p) & 2) != 0) win(p,167);
-            if (entity.getTags().contains("nadya_karalyunets") && attacker.getTags().contains("nadya_papa"))
-                for (var witness : l.players())
-                    if (!witness.isSpectator() && witness.distanceTo(attacker)<=RANGE &&
-                            (nearby(witness) & 1) != 0) win(witness,179);
+
         });
     }
 
@@ -199,7 +196,7 @@ public final class Gallery {
     }
 
     // Only on sleep/death events. Includes jukeboxes loaded from disk or filled by hoppers.
-    private static int nearby(ServerPlayer p) {
+    static int nearby(ServerPlayer p) {
         int mask=0;
         var level = p.level();
         int cx=p.chunkPosition().x, cz=p.chunkPosition().z;

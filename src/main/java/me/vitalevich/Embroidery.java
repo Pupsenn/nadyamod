@@ -52,7 +52,7 @@ public final class Embroidery {
         ServerPlayNetworking.registerGlobalReceiver(Action.TYPE,(a,ctx)->{
             ServerPlayer p=ctx.player();
             ItemStack s=p.getMainHandItem();
-            if(!s.is(item("embroidery"))||p.isSpectator()||!p.isAlive())return;
+            if(!s.is(item("embroidery"))||p.isSpectator()||!p.isAlive()||Stands.frozen(p))return;
             Work w=jobs.computeIfAbsent(p,k->new Work());
             if(w.held!=s||a.cell==-2)w.queue.clear();
             w.held=s;
@@ -71,7 +71,7 @@ public final class Embroidery {
                     if(colors==16)win(p,49);
                 }
                 Work w=jobs.get(p);
-                if(w==null||w.queue.isEmpty())continue;
+                if(w==null||w.queue.isEmpty()||Stands.frozen(p))continue;
                 if(w.held!=p.getMainHandItem()||!p.isAlive()||p.isSpectator()
                     ||!w.held.is(item("embroidery"))){w.queue.clear();continue;}
                 if(level.getGameTime()>=w.next){
@@ -137,7 +137,7 @@ public final class Embroidery {
             give(p,"hoop",1);
             win(p,47);
             if(Drinks.quick(p))win(p,52);
-            if(BossSystem.fighting(p))win(p,175);
+            if(BossSystem.fightingAny(p))win(p,175);
             return;
         }
         byte[] cells=grid(s),bank=read(s,"threads",16),seen=read(s,"worked",256);

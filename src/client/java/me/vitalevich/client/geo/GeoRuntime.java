@@ -26,6 +26,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.level.ClipContext;
 import software.bernie.geckolib.cache.GeckoLibResources;
 import software.bernie.geckolib.constant.DataTickets;
 
@@ -45,7 +47,7 @@ public final class GeoRuntime {
     private GeoRuntime() {}
 
     public record StandVisual(int standId,int action,int cooldown,int received,int event,int gestureUntil) {}
-    public record Gesture(String state,int event,int expires) {}
+    public record Gesture(String state,long event,int expires) {}
 
     public static void init() {
         ClientPlayNetworking.registerGlobalReceiver(Stands.Visual.TYPE,(payload,ctx)->{
@@ -56,7 +58,7 @@ public final class GeoRuntime {
         ClientPlayNetworking.registerGlobalReceiver(VisualGestures.VisualGesture.TYPE,(payload,ctx)->{
             if(ctx.client().level == null)return;
             if(ctx.client().level != world)resetWorld(ctx.client().level);
-            notifyGesture(payload.entityId(),payload.state());
+            notifyGesture(payload.entityId(),payload.state(),payload.event(),payload.remaining());
         });
         ClientTickEvents.END_CLIENT_TICK.register(mc->{
             if (mc.level != world) resetWorld(mc.level);
@@ -65,7 +67,7 @@ public final class GeoRuntime {
             stands.entrySet().removeIf(x->clock-x.getValue().received()>TIMEOUT ||
                 x.getValue().action()==4 && clock>=x.getValue().gestureUntil() ||
                 !(world.getEntity(x.getKey()) instanceof Player));
-            gestures.entrySet().removeIf(x->clock>=x.getValue().expires() || world.getEntity(x.getKey())==null);
+            gestures.entrySet().removeIf(x->clock>=x.getValue().expires());
             if(clock%100==0){
                 replacements.values().forEach(renderer->renderer.prune(id->world.getEntity(id)!=null));
                 standRenderers.values().forEach(renderer->renderer.prune(id->stands.containsKey(id)));
@@ -93,13 +95,26 @@ public final class GeoRuntime {
     }
 
     static StandVisual standFor(int entityId) { return stands.get(entityId); }
-    static Gesture gestureFor(int entityId) { return gestures.get(entityId); }
-    public static void notifyGesture(int entityId,String state) {
-        if(world==null || state==null || state.length()>32) return;
+    static Gesture gestureFor(int entityId) {
+        Gesture gesture=gestures.get(entityId);
+        Entity entity=world==null?null:world.getEntity(entityId);
+        String assetId=entity==null?null:asset(entity);
+        return gesture!=null&&assetId!=null&&GeoAssetContract.states(assetId).contains(gesture.state())?gesture:null;
+    }
+    public static StandVisual localVisual(int entityId){return stands.get(entityId);}
+    public static int clock(){return clock;}
+    private static final String[] STAND_NAMES={"The World","King Crimson","Killer Queen","Bites the Dust","Crazy Diamond","Gold Experience","The Hand","Heaven’s Door","Made in Heaven","Sticky Fingers","Moody Blues","Paisley Park","Harvest","Pearl Jam","Wonder of U"};
+    public static String displayName(int id){return id>=0&&id<STAND_NAMES.length?STAND_NAMES[id]:"";}
+    public static void notifyGesture(int entityId,String state,long serial,int remaining) {
+        if(world==null || state==null || state.length()>32 || remaining<=0)return;
         var entity=world.getEntity(entityId);
         String id=entity==null?null:asset(entity);
-        if(id!=null && GeoAssetContract.states(id).contains(state))
-            gestures.put(entityId,new Gesture(state,++event,state.equals("stunned") ? Integer.MAX_VALUE : clock+30));
+        if(id!=null&&!GeoAssetContract.states(id).contains(state))return;
+        if(!GeoAssetContract.acceptsGesture(state))return;
+        Gesture old=gestures.get(entityId);
+        if(old!=null && serial<old.event())return;
+        // A refresh of the same server event extends its lifetime but never restarts its animation.
+        gestures.put(entityId,new Gesture(state,serial,clock+Math.min(remaining,1200)));
     }
 
     public static void captureContext(EntityRendererProvider.Context newContext) {
@@ -175,6 +190,8 @@ public final class GeoRuntime {
             double dx=Math.cos(yaw)*.95-Math.sin(yaw)*.7;
             double dz=Math.sin(yaw)*.95+Math.cos(yaw)*.7;
             Vec3 base=new Vec3(Mth.lerp(partial,player.xo,player.getX()),Mth.lerp(partial,player.yo,player.getY()),Mth.lerp(partial,player.zo,player.getZ()));
+            Vec3 middle=base.add(dx,.95,dz);
+            if(world.clip(new ClipContext(player.getEyePosition(partial),middle,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)continue;
             matrices.pushPose();
             try {
                 matrices.translate(base.x-camera.x+dx,base.y-camera.y+.15,base.z-camera.z+dz);

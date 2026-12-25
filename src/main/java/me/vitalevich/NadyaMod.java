@@ -27,12 +27,17 @@ public class NadyaMod implements ModInitializer {
     }
     static boolean glasses(ServerPlayer p){return p.getItemBySlot(EquipmentSlot.HEAD).is(item("glasses"));}
     static final Map<ServerPlayer,Integer> blurry=new WeakHashMap<>();
+    private String congratulation="";
     static final int[] goals={72,93,9,33,111,18,47,35,162,67,104,120,164};
 
     @Override public void onInitialize(){
+        var messagePath=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("nadyamod-congratulation.txt");
+        try{if(!java.nio.file.Files.exists(messagePath))java.nio.file.Files.writeString(messagePath,"");congratulation=java.nio.file.Files.readString(messagePath).strip();}
+        catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
         Core.init();
         StandArtifacts.init();
         VisualGestures.init();
+        PlayerPose.init();
         Drinks.init();
         Pets.init();
         BossSystem.init();
@@ -55,6 +60,9 @@ public class NadyaMod implements ModInitializer {
                 p.sendSystemMessage(Component.literal("Надень очки в слот шлема"));
             }
         });
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
+            for(String tag:old.getTags())if(tag.equals("nadya_dragon")||tag.startsWith("berry_")||tag.startsWith("brewed_")||tag.startsWith("nadya_owned_")||tag.startsWith("nadya_hung_")||tag.startsWith("nadya_heard_")||tag.startsWith("nadya_club_")||tag.startsWith("nadya_drink_")||tag.startsWith("nadya_pizza_")||tag.startsWith("nadya.stitches:")||tag.startsWith("nadya_line")||tag.startsWith("got_"))next.addTag(tag);
+        });
         ServerLivingEntityEvents.AFTER_DEATH.register((e,d)->{
             if(e.getType()==EntityType.ENDER_DRAGON&&d.getEntity() instanceof ServerPlayer p){
                 p.addTag("nadya_dragon");
@@ -68,12 +76,13 @@ public class NadyaMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(s->{
             if(s.getTickCount()%20!=0)return;
             for(var p:s.getPlayerList().getPlayers()){
-                Drinks.tick(p);
                 if(glasses(p)){win(p,2);blurry.remove(p);}
                 else if(blurry.merge(p,1,Integer::sum)>=1200)win(p,3);
                 if(p.getInventory().countItem(item("raspberry"))>0)win(p,4);
 
-                if(p.getTags().contains("nadya_dragon")&&!done(p,180)&&Arrays.stream(goals).allMatch(n->done(p,n)))win(p,180);
+                if(p.getTags().contains("nadya_dragon")&&!done(p,180)&&Arrays.stream(goals).allMatch(n->done(p,n))){
+                    win(p,180);if(!congratulation.isBlank())p.sendSystemMessage(Component.literal(congratulation));
+                }
             }
         });
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(Commands.literal("nadya_trigger")

@@ -26,11 +26,18 @@ import static me.vitalevich.Core.*;
 public class Drinks extends Item {
     final String name;
     static final List<String> names=List.of("matcha","cocoa","bubble_tea","tea","milk","kelp","chocolate","syrup","infusion");
-    static final Map<ServerPlayer,Long> matcha=new WeakHashMap<>();
-    static boolean quick(ServerPlayer p){return matcha.getOrDefault(p,0L)>p.level().getGameTime();}
-    static final Map<ServerPlayer,Deque<Long>> cups=new WeakHashMap<>();
-    static final Map<ServerPlayer,Long> sleep=new WeakHashMap<>(), delayed=new WeakHashMap<>(), teaUntil=new WeakHashMap<>();
-    public static boolean teaBoost(ServerPlayer p){return teaUntil.getOrDefault(p,0L)>p.level().getGameTime();}
+    private static final String PREFIX="nadya.drink.";
+    static long clock(ServerPlayer p){return p.getServer().overworld().getGameTime();}
+    static long value(ServerPlayer p,String key,long fallback){
+        String prefix=PREFIX+key+":";
+        for(String tag:p.getTags())if(tag.startsWith(prefix))try{return Long.parseLong(tag.substring(prefix.length()));}catch(NumberFormatException ignored){}
+        return fallback;
+    }
+    static void setValue(ServerPlayer p,String key,long value){String prefix=PREFIX+key+":";p.getTags().removeIf(t->t.startsWith(prefix));p.addTag(prefix+value);}
+    static void clearValue(ServerPlayer p,String key){String prefix=PREFIX+key+":";p.getTags().removeIf(t->t.startsWith(prefix));}
+    static boolean quick(ServerPlayer p){return value(p,"matcha",0)>clock(p);}
+    public static boolean cocoaActive(ServerPlayer p){return value(p,"cocoa",0)>clock(p);}
+    public static boolean teaBoost(ServerPlayer p){return value(p,"teaUntil",0)>clock(p)&&value(p,"teaPending",0)==0;}
     static final String[] lore={"0% железа будет усвоено","Хорошо размешали","Куплено на доходы от летописи","Приятного чаепития, Джорно"};
     Drinks(Properties p,String n){super(p);name=n;}
     static void init(){
@@ -75,13 +82,18 @@ public class Drinks extends Item {
             return InteractionResult.PASS;
         });
         EntitySleepEvents.START_SLEEPING.register((entity,pos)->{
-            if(entity instanceof ServerPlayer player&&sleep.getOrDefault(player,0L)>player.level().getGameTime()){
+            if(entity instanceof ServerPlayer player&&cocoaActive(player)){
                 long time=Math.floorMod(player.level().getDayTime(),24000L);
                 if(Math.abs(time-6000)<=100)win(player,21);
             }
         });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{for(var p:server.getPlayerList().getPlayers())if(p.isAlive())tick(p);});
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
+            next.getTags().removeIf(t->t.startsWith(PREFIX));
+            for(String tag:old.getTags())if(tag.startsWith(PREFIX)&&(alive||tag.startsWith(PREFIX+"last")||tag.startsWith(PREFIX+"day")))next.addTag(tag);
+        });
         EntitySleepEvents.ALLOW_SLEEP_TIME.register((p,pos,v)->{
-            if(p instanceof ServerPlayer sp&&sleep.getOrDefault(sp,0L)>sp.level().getGameTime()){
+            if(p instanceof ServerPlayer sp&&cocoaActive(sp)){
 
                 return InteractionResult.SUCCESS;
             }
@@ -89,12 +101,18 @@ public class Drinks extends Item {
         });
     }
     static void boost(ServerPlayer p,int duration){
-        teaUntil.put(p,p.level().getGameTime()+duration);
+        if(duration<=0)return;
+        setValue(p,"teaUntil",clock(p)+duration);clearValue(p,"teaPending");
         for(var effect:List.of(MobEffects.STRENGTH,MobEffects.RESISTANCE))p.addEffect(new MobEffectInstance(effect,duration,1));
         p.removeEffect(MobEffects.POISON);
     }
     static void tick(ServerPlayer p){
-        if(delayed.getOrDefault(p,Long.MAX_VALUE)<=p.level().getGameTime()){delayed.remove(p);boost(p,17700);}
+        long now=clock(p),pending=value(p,"teaPending",0),until=value(p,"teaUntil",0);
+        if(pending>0&&pending<=now){
+            clearValue(p,"teaPending");
+            if(until>now)boost(p,(int)Math.min(17700,until-now));
+        }
+        if(until>0&&until<=now){clearValue(p,"teaUntil");clearValue(p,"teaPending");}
         if(teaBoost(p))p.removeEffect(MobEffects.POISON);
     }
     @Override public ItemStack finishUsingItem(ItemStack s,Level l,LivingEntity e){
@@ -102,26 +120,24 @@ public class Drinks extends Item {
             int i=names.indexOf(name);
             if(i<4){
                 win(p,14+i);
-                long now=l.getGameTime();
-                var recent=history.computeIfAbsent(p,x->new long[]{-2000,-2000,-2000,-2000});
-                recent[i]=now;
-                if(Arrays.stream(recent).min().getAsLong()>=now-1200)win(p,20);
+                long now=clock(p);
+                setValue(p,"last"+i,now);
+                if(java.util.stream.IntStream.range(0,4).allMatch(j->{long t=value(p,"last"+j,Long.MIN_VALUE);return t>=now-1200&&t<=now;}))win(p,20);
                 switch(i){
                     case 0->{
-                        matcha.put(p,now+9600);
-                        var count=cups.computeIfAbsent(p,key->new ArrayDeque<>());
-                        count.add(now);
-                        while(count.peek()<=now-24000)count.remove();
-                        if(count.size()>=10)win(p,172);
+                        setValue(p,"matcha",now+9600);
+                        long day=Math.floorDiv(p.getServer().overworld().getDayTime(),24000L);
+                        long count=value(p,"day",Long.MIN_VALUE)==day?Math.min(10,value(p,"dayCount",0)+1):1;
+                        setValue(p,"day",day);setValue(p,"dayCount",count);if(count>=10)win(p,172);
                     }
-                    case 1->{sleep.put(p,now+12000);Pets.cocoa(p,12000);}
+                    case 1->setValue(p,"cocoa",now+12000);
                     case 2->{int before=BossSystem.cortisol(p);BossSystem.calm(p,35);if(before>0)win(p,90);}
                     case 3->{
                         if(p.getOffhandItem().is(Items.SPONGE)){
-                            p.getOffhandItem().shrink(1);p.getInventory().placeItemBackInInventory(new ItemStack(Items.WET_SPONGE));delayed.remove(p);boost(p,18000);win(p,22);
+                            p.getOffhandItem().shrink(1);p.getInventory().placeItemBackInInventory(new ItemStack(Items.WET_SPONGE));clearValue(p,"teaPending");boost(p,18000);win(p,22);
                         }else{
                             for(var effect:List.of(MobEffects.NAUSEA,MobEffects.POISON,MobEffects.BLINDNESS))p.addEffect(new MobEffectInstance(effect,300,effect==MobEffects.NAUSEA?1:0));
-                            delayed.put(p,now+300);
+                            setValue(p,"teaPending",now+300);setValue(p,"teaUntil",now+18000);
                             Core.sound(p,"player.vomit");
                         }
                     }
@@ -130,7 +146,6 @@ public class Drinks extends Item {
         }
         return super.finishUsingItem(s,l,e);
     }
-    static final Map<ServerPlayer,long[]> history=new WeakHashMap<>();
     public static boolean ingredient(ItemStack a){
         return a.is(Items.KELP)||a.is(item("raspberry"))||a.is(Items.COCOA_BEANS)||a.is(Items.SLIME_BALL);
     }

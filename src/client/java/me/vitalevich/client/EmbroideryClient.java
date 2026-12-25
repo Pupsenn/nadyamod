@@ -23,7 +23,7 @@ public final class EmbroideryClient {
         });
     }
     private static class Loom extends Screen {
-        int x,y,size,color=1,last=-1,zoom;
+        int x,y,size,color=1,last=-1,zoom,dragButton=-1;
         EditBox name;
         Loom(){super(Component.literal("Вышивание"));}
         public boolean isPauseScreen(){return false;}
@@ -44,7 +44,7 @@ public final class EmbroideryClient {
             super.onClose();
         }
         public void tick(){
-            if(!minecraft.player.getMainHandItem().is(Core.item("embroidery")))minecraft.setScreen(null);
+            if(minecraft.player==null||!minecraft.player.getMainHandItem().is(Core.item("embroidery")))minecraft.setScreen(null);
         }
         int rgb(int c){return c==0?0xffefe3cc:DyeColor.byId(c-1).getTextureDiffuseColor()|0xff000000;}
         public void render(GuiGraphics g,int mx,int my,float delta){
@@ -73,14 +73,18 @@ public final class EmbroideryClient {
         public boolean mouseClicked(double a,double b,int button){
             if(super.mouseClicked(a,b,button))return true;
             if(a<x||a>=x+size*16||b<y||b>=y+size*17)return false;
+            int previous=hasShiftDown()?last:-1;
+            dragButton=-1;
             setFocused(null);
-            if(b>=y+size*16){color=1+(int)(a-x)/size;return true;}
-            return paint(a,b,button,hasShiftDown());
+            if(b>=y+size*16){color=1+(int)(a-x)/size;last=-1;return true;}
+            if(button==0||button==1)dragButton=button;
+            return paint(a,b,button,hasShiftDown()?previous:-1);
         }
+        public boolean mouseReleased(double a,double b,int button){dragButton=-1;return super.mouseReleased(a,b,button);}
         public boolean mouseDragged(double a,double b,int button,double dx,double dy){
-            return paint(a,b,button,true);
+            return button==dragButton&&paint(a,b,button,last);
         }
-        boolean paint(double a,double b,int button,boolean line){
+        boolean paint(double a,double b,int button,int previous){
             if(a<x||a>=x+size*16||b<y||b>=y+size*16)return false;
             int u=(int)(a-x)/size,v=(int)(b-y)/size,i=u+v*16;
             if(button==2){
@@ -88,11 +92,11 @@ public final class EmbroideryClient {
                 if(pick>0)color=pick;
                 return true;
             }
-            int dx=u-last%16,dy=v-last/16;
-            int steps=line&&last>=0?Math.max(Math.abs(dx),Math.abs(dy)):1;
-            for(int t=steps-1;t>=0;t--){
-                int cell=u-Math.round((float)dx*t/steps)+16*(v-Math.round((float)dy*t/steps));
-                ClientPlayNetworking.send(new Embroidery.Action(cell,button==1?0:color,""));
+            if(button!=0&&button!=1)return false;
+            if(previous==i)return true;
+            if(!ClientPlayNetworking.canSend(Embroidery.Action.TYPE))return false;
+            for(int cell:VisualState.cells(previous,i,previous>=0)){
+                if(cell!=previous)ClientPlayNetworking.send(new Embroidery.Action(cell,button==1?0:color,""));
             }
             last=i;return true;
         }

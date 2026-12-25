@@ -2,6 +2,11 @@ package me.vitalevich.client;
 
 import java.util.*;
 import me.vitalevich.Core;
+import me.vitalevich.NadyaMoments;
+import me.vitalevich.PlayerPose;
+import me.vitalevich.client.geo.GeoRuntime;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -11,10 +16,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.*;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
 import org.lwjgl.glfw.GLFW;
 
@@ -22,16 +25,16 @@ public final class NadyaModClient implements ClientModInitializer {
     private static final String[] ops={"summon","use","extra","info","pose"};
     private static final int[] codes={GLFW.GLFW_KEY_R,GLFW.GLFW_KEY_Z,GLFW.GLFW_KEY_X,GLFW.GLFW_KEY_C,GLFW.GLFW_KEY_RIGHT_BRACKET};
     private final KeyMapping[] keys=new KeyMapping[5];
-    private static final Map<Integer,Integer> poses=new HashMap<>();
-    private static final Map<Integer,Integer> signals=new HashMap<>();
-    private static final Set<Integer> sent=new HashSet<>();
+    private record Pose(int choice,int expires){}
+    private static final Map<Integer,Pose> poses=new HashMap<>();
+    private static Object world;
     private static int clock;
     private static Object connection;
     private static final Set<Integer> bosses=new HashSet<>();
     private static final int[] colors={0xffdb6399,0xff9073ec,0xff55cba2,0xffff995a};
     private static int color;
-    private static int gaze,stare=-1,flash,voiceMask,diamonds,poseAt=-1000;
-    private static boolean falling,broken;
+    private static int gaze,stare=-1,flash;
+    private static net.minecraft.world.phys.Vec3 gazePosition;
     private static final Random random=new Random();
 
     public void onInitializeClient(){
@@ -42,6 +45,23 @@ public final class NadyaModClient implements ClientModInitializer {
         LiteratureClient.init(); for(int i=0;i<5;i++)
             keys[i]=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.nadyamod."+ops[i],codes[i],"NadyaMod"));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        ClientPlayNetworking.registerGlobalReceiver(PlayerPose.Visual.TYPE,(msg,ctx)->{
+            if(ctx.client().level==null)return;
+            if(world!=ctx.client().level)reset(ctx.client());
+            if(!VisualState.validPose(msg.pose())||msg.remaining()<=0)poses.remove(msg.entityId());
+            else{
+                poses.put(msg.entityId(),new Pose(msg.pose(),clock+Math.min(72,msg.remaining())));
+            }
+        });
+        ClientPlayNetworking.registerGlobalReceiver(NadyaMoments.Reaction.TYPE,(msg,ctx)->{
+            if(ctx.client().player==null||ctx.client().level==null||msg.kind()<0||msg.kind()>3)return;
+            if(world!=ctx.client().level)reset(ctx.client());
+            voice(msg.kind());
+            if(msg.kind()==3){
+                flash=60;color=colors[random.nextInt(colors.length)];
+            }
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,mc)->reset(mc));
         HudRenderCallback.EVENT.register((g,t)->hud(g));
     }
     public static boolean blur(){
@@ -50,23 +70,19 @@ public final class NadyaModClient implements ClientModInitializer {
             &&!mc.player.getItemBySlot(EquipmentSlot.HEAD).is(Core.item("glasses"));
     }
     public static int sky(){return bosses.isEmpty()?0:color;}
-    public static boolean posing(int id){return poses.getOrDefault(id,0)>clock;}
-    public static void trigger(int n){
-        var c=Minecraft.getInstance().getConnection();
-        if(c!=null&&n==147)c.sendCommand("nadya_trigger 147");
-    }
+    public static int pose(int id){var p=poses.get(id);return p!=null&&p.expires()>clock?p.choice():-1;}
+    public static boolean posing(int id){return pose(id)>=0;}
+    /** Legacy client visual hook; accomplishments are now granted exclusively by the server. */
+    public static void trigger(int n){}
     public static void sound(String key,SoundEvent fallback){
         var sm=Minecraft.getInstance().getSoundManager();
         var id=Core.id(key);
         sm.play(SimpleSoundInstance.forUI(sm.getSoundEvent(id)==null?fallback:SoundEvent.createVariableRangeEvent(id),1f));
     }
     private static void voice(int n){
-        String[] clips={"oh_my_god","holy","oh_no","nice"};
         String[] captions={"OH MY GOD!","HOLY!","OH NO!","NICE!"};
         sound("stand.joseph_react",SoundEvents.EXPERIENCE_ORB_PICKUP);
         Minecraft.getInstance().player.displayClientMessage(Component.literal(captions[n]),true);
-        voiceMask|=1<<n;
-        if(voiceMask==15)trigger(153);
     }
     private static boolean boar(Entity e){
         return e.getTags().contains("nadya_boar")||(e.getType()==EntityType.PIG||e.getType()==EntityType.GOAT)&&e.hasCustomName()
@@ -78,64 +94,40 @@ public final class NadyaModClient implements ClientModInitializer {
             ||e.getType()==EntityType.VILLAGER&&e.hasCustomName()&&e.getName().getString().equals("Каралюнец")
             ||e.getType()==EntityType.WITHER||e.getType()==EntityType.ENDER_DRAGON;
     }
-    // A short off/main/off swing sequence is visible to nearby vanilla tracking clients.
-    public static void swing(int id,boolean off){
-        int prev=signals.getOrDefault(id,0);
-        int dt=clock-Math.abs(prev);
-        if(dt>=3&&dt<=9&&off&&prev<0){
-            poses.put(id,clock+72);signals.remove(id);
-        }else if(!off&&prev>0&&dt>=3&&dt<=9)signals.put(id,-clock);
-        else if(off)signals.put(id,clock);
-        else signals.remove(id);
+    private static void reset(Minecraft mc){
+        connection=mc.getConnection();world=mc.level;bosses.clear();poses.clear();
+        gaze=flash=color=0;stare=-1;gazePosition=null;
     }
     private void tick(Minecraft mc){
         var p=mc.player;
-        if(connection!=mc.getConnection()){
-            connection=mc.getConnection();sent.clear();bosses.clear();poses.clear();signals.clear();
-            gaze=flash=voiceMask=0;diamonds=-1;poseAt=-1000;falling=broken=false;
-        }
+        if(connection!=mc.getConnection()||world!=mc.level)reset(mc);
         if(p==null||mc.level==null||mc.isPaused())return;
         clock++;
         if(flash>0)flash--;
-        poses.values().removeIf(t->t<=clock);
-        signals.values().removeIf(t->clock-Math.abs(t)>10);
+        poses.entrySet().removeIf(e->e.getValue().expires()<=clock);
         if(mc.screen==null&&p.isAlive()){
             for(int i=0;i<5;i++)while(keys[i].consumeClick()){
                 if(i<4)p.connection.sendCommand("stand "+ops[i]);
-                else if(clock-poseAt>=15){
-                    poseAt=clock;poses.put(p.getId(),clock+82);
-                    trigger(147);sound("stand.pose",SoundEvents.ARMOR_EQUIP_IRON.value());
-                }
+                else if(ClientPlayNetworking.canSend(PlayerPose.Request.TYPE))mc.setScreen(new PoseWheel());
             }
-            int dt=clock-poseAt;
-            if(dt==0||dt==10)p.swing(InteractionHand.OFF_HAND);
-            if(dt==5)p.swing(InteractionHand.MAIN_HAND);
         }
         int id=mc.screen==null&&mc.hitResult instanceof EntityHitResult h&&h.getEntity() instanceof Player other
             &&other!=p?other.getId():-1;
-        gaze=id<0?0:id==stare?gaze+1:1;stare=id;
+        var here=p.position();
+        boolean still=gazePosition!=null&&gazePosition.distanceToSqr(here)<.0001;
+        gazePosition=here;
+        gaze=id<0||!still?0:id==stare?gaze+1:1;stare=id;
         if(gaze==100){trigger(146);sound("menacing",SoundEvents.ENDERMAN_STARE);}
-        for(var other:mc.level.players())if(other!=p&&posing(other.getId())&&posing(p.getId()))trigger(148);
-        int count=p.getInventory().countItem(Items.DIAMOND);
-        if(diamonds>=0&&count>diamonds)voice(0);
-        diamonds=count;
-        if(p.fallDistance>7&&!falling){falling=true;voice(1);}
-        if(p.onGround())falling=false;
-        var held=p.getMainHandItem();
-        if(broken&&held.isEmpty())voice(2);
-        broken=held.isDamageableItem()&&held.getDamageValue()>=held.getMaxDamage()-1;
+
         if(clock%4!=0)return;
         Set<Integer> current=new HashSet<>();
         for(var e:mc.level.entitiesForRendering()){
             if(!e.isAlive()||!boss(e)||e.distanceTo(p)>(e.getType()==EntityType.ENDER_DRAGON?160:48))continue;
             current.add(e.getId());
-            if(!bosses.contains(e.getId())){
-                flash=60;color=colors[random.nextInt(colors.length)];
-                voice(3);trigger(150);
-            }
-            if(boar(e)&&clock-poseAt<=20&&e.distanceTo(p)<5&&
-                e.position().subtract(e.xo,e.yo,e.zo).dot(p.position().subtract(e.position()).normalize())>.25)trigger(155);
         }
+        // Already-present bosses still tint the sky, but only a verified server appearance triggers flash/voice.
+        if(!current.isEmpty()&&color==0)color=colors[random.nextInt(colors.length)];
+        if(current.isEmpty()&&flash==0)color=0;
         bosses.clear();bosses.addAll(current);
     }
     private static void hud(GuiGraphics g){
@@ -155,6 +147,16 @@ public final class NadyaModClient implements ClientModInitializer {
                 if(fill>0)g.fill(a,y,a+fill,y+5,stress>=90?0xffff485d:0xffe887ce);
             }
             if(stress>0)g.drawString(mc.font,"Кортизол "+stress,x,y-10,0xffffcee9);
+        }
+        var stand=GeoRuntime.localVisual(p.getId());
+        if(stand!=null){
+            String name=GeoRuntime.displayName(stand.standId());
+            int seconds=VisualState.secondsLeft(stand.cooldown(),stand.received(),GeoRuntime.clock());
+            String text=name+" • "+(seconds==0?"Готов":"Перезарядка: "+seconds+" с");
+            int sw=mc.font.width(text);
+            int sx=Math.max(2,w/2-sw/2),sy=Math.max(2,h-86);
+            g.fill(sx-3,sy-2,sx+sw+3,sy+10,0xc0221732);
+            g.drawString(mc.font,text,sx,sy,0xffe6c6ff);
         }
         if(gaze>=100||flash>0){
             g.pose().pushMatrix();g.pose().scale(2f,2f);

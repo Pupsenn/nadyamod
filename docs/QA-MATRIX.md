@@ -12,6 +12,10 @@
 - Извлечённый GeckoLib GeoAssetContractTest, Java21: PASS; клиентский render/reload не исполнялся. GeckoLib 5.2.2 Fabric 1.21.8 является обязательной зависимостью.
 - Новые ресурсы (промежуточный checkout): 67 RGBA 16×16 текстур (55 предметов +12 блоков), PIL verify и непустой alpha; 17 OGG через ffprobe Vorbis, mono, 48 kHz, длительность 0,19–1,02 с. Все 17 SFX registry/event IDs и файлы совпадают, как и набор 55 item icons. Это не проверка фактического воспроизведения в игре.
 
+## Подтверждённая первая версия перед второй итерацией
+
+Commit 0299a3923506f5fb9781d8acae2c19cf10d20f19, GitHub Actions run 51816270528, job 160192587633: checkout точного SHA, Gradle build 59s success, отдельный Fabric GameTest 18s success, лог «All 10 required tests passed :)». JAR validator: 1018/0, 8 отсутствующих лицензированных record OGG, Artifacts 17860112280, 724799 bytes, SHA-256 ZIP ea6f08615e708044d05c34b918e5484490b6ca6369467d87c853e4feb69c9855. Non-fatal warnings: GeckoLib client-target mixin отсутствует на dedicated server, отсутствовали server.properties/eula.txt в новом временном мире, untranslated tags, deprecated mock API and Java25 native access. Это подтверждает выделенный тестовый сервер и сборку клиентского кода, но не реальный клиентский рендер/GUI или длительное сохранение мира.
+
 ## Команды повторения
 
 В отдельной копии checkout (не в основном мире):
@@ -24,7 +28,7 @@ python3 qa/validate_nadya_jar.py --strict-assets --canonical qa/advancement_cont
 ```
 Имя JAR уточнить по фактическому build/libs. Отдельно запустить клиент и выделенный сервер, создать новый мир; не тестировать на реальном мире сервера. Проверить, что GameTest действительно сообщил число тестов/ошибок и завершился, а не только Gradle compile.
 
-## Тесты реализации (включены в независимый GameTest-патч, ожидают запуска)
+## GameTest-сценарии (первая группа уже проходила; вторая ожидает запуска на точном v2 commit)
 
 | ID | Проверка | Ожидается |
 |---|---|---|
@@ -37,6 +41,18 @@ python3 qa/validate_nadya_jar.py --strict-assets --canonical qa/advancement_cont
 | GT-07 | Новый NadyaChecks.pizzaAndSounds | 8 состояний, суммы голода, BlockItem, звуковые event IDs; проверка registry, а не воспроизведение. |
 | GT-08 | SteelBallThresholdsAndStandRarity | 4/8/12/16 по граничным ticks; 15 весов суммарно 200 и категории 50/30/15/5%. |
 | GT-09 | StandRewindInventoryConservation | Разрешение только при равных multisets item+components+count, включая перестановку/слияние; lost, gained, variant, damaged запрещены; входы неизменны. |
+| GT-10 | forbiddenAdvancementCommandCannotGrantProgress | Командный dispatcher отклоняет произвольное получение 10 достижений; только фактическая поза #147 разрешена, повтор активной позы отклонён. |
+| GT-11 | failedStandActivationCannotAwardOrResetCooldown | Нет способности/отозван/на cooldown/нет подходящей цели: нет ложного успешного cast и награды; cooldown сохраняется. |
+| GT-12 | ownBlockEffectsDoNotGriefAndRestoreConsumesMaterial | Нельзя стирать исходный или чужой блок; изменение типа инвалидирует доказательство; восстановление без материала невозможно, успешное требует ровно 1 и не повторяется. |
+| GT-13 | cortisolCalmIsClamped | Scoreboard кортизола: отрицательное облегчение не увеличивает, точное понижение, нижний предел 0. |
+| GT-14 | posePayloadRejectsInvalidChoiceAndStaleState | Пакет с неверным ID не создаёт позу; валидная 0–2, повтор активной отклоняется, остановка -1, spectator отказ. |
+| GT-15 | bossFightFlagsBelongToExactBossAndParticipant | Два boss entity и два UUID не разделяют флаги; сторонний свидетель не ломает solo, сторонний урон ломает. |
+| GT-16 | boarStunUsesRealSunflowerInteractionAndDamageWakesIt | Реальный callback: палка не даёт ступор; подсолнух ступор и #70, фактический hurt снимает ступор. |
+| GT-17 | persistedStandCheckpointAndBombAreScopedAndOneShot | Roundtrip checkpoint сохраняет HP/pos/time/dim без inventory; возраст 60–62s, wrong dim, NaN, malformed reject; alive-copy сохраняет, death-copy не сохраняет rewind; bomb right owner-only и одноразовый. |
+| GT-18 | actualPhoneTradeReservesOnceAndSettlesExactlyOnce | Реальный server trade требует телефон и допустимые параметры; ставку резервирует один раз; 10s deadline; детерминированные ветки payout 2×/0, stale/replay отказ; ledger/streak exact. |
+| GT-19 | actualShopClickRejectsStaleMenuAndUnauthorizedTransactions | Реальный Shop.clicked: stale/right/shift, lack funds, distant/spectator не изменяют деньги/товары; 15 coins buys one matcha; berry sale exact. |
+| GT-20 | embroideryPriceUsesBoundedActualGridAndCorrectItem | Все пороги 0–256, цвет 1–16 и ровно 256 cells; поддельные цвета, неправильная длина, чужой item не дают цены. |
+
 
 ## Полная игровая приёмка (нужен клиент/сервер, не утверждать успешной без доказательств)
 
@@ -84,3 +100,7 @@ python3 qa/validate_nadya_jar.py --strict-assets --canonical qa/advancement_cont
 Before delivery: record test commit SHA, exact output per test, artifacts, and explicitly unresolved limitations. Do not equate static code with end-to-end.
 
 Клиент: перед запуском установить GeckoLib 5.2.2. Без авторской геометрии/текстур проверить vanilla fallback без краша. Затем временный synthetic geo+animation+texture для одного согласованного ID, reload ресурсов, анимации босса/стенда/gestures, отдельный сервер без client classes. Не подменять отсутствие авторских ресурсов тестовыми файлами в релизе.
+
+Вторая итерация клиента: позднее получение повторного serial жеста не перезапускает анимацию; таймаут clear; позы 0–2 через remappable колесо, отмена, death/world swap; HUD active/cooldown; стена режет визуал stand; mouse drag новый stroke не соединяется со старым, repeated cell не шлёт пакет, Shift line. Эти визуальные сценарии требуют клиента или отдельного автоматизированного client harness.
+
+- GT-21 `drinksPersistDeadlineAndTeaTransitionUsesServerClock`: server-clock drink deadlines, alive/death copy, pending tea boost transition, poison removal and exact expiry.

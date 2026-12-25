@@ -33,7 +33,9 @@ public final class Economy {
     public static class Account {
         public int asset, stake, direction, streak, cash;
         public long due, net, signedAt;
-        int books, royalties, profits, fee, reservedFee;
+        int books, royalties, profits, fee, reservedFee,recentFeeRemaining,reservedRoyalties,reservedProfits;
+        long reservedFeeSignedAt;
+        boolean ledgerReserved;
         boolean royaltyAtBet;
         boolean all;
         public String history="";
@@ -43,12 +45,14 @@ public final class Economy {
         }
         void send(ServerPlayer p, boolean open){
             cash=balance(p);
-            ServerPlayNetworking.send(p,new Update((open?"1":"0")+JSON.toJson(this)));
+            if(ServerPlayNetworking.canSend(p,Update.TYPE))ServerPlayNetworking.send(p,new Update((open?"1":"0")+JSON.toJson(this)));
         }
         // Attribute spending to ordinary funds before earned funds on losses of cash.
         void cap(int amount){
-            royalties=Math.min(royalties,amount);
-            profits=Math.min(profits,amount-royalties);
+            amount=Math.max(0,amount);
+            royalties=Math.max(0,Math.min(royalties,amount));
+            profits=Math.max(0,Math.min(profits,amount-royalties));
+            recentFeeRemaining=Math.max(0,Math.min(recentFeeRemaining,royalties));
         }
     }
     public static Account decode(String s){return JSON.fromJson(s,Account.class);}
@@ -65,9 +69,10 @@ public final class Economy {
         a.fee=!nick.isBlank()&&nick.equals(p.getGameProfile().getName())?500:5;
         a.signedAt=System.currentTimeMillis();
         a.royalties+=a.fee;
+        a.recentFeeRemaining=a.fee;
         a.books++;
-        a.save(p);
         give(p,"money",a.fee);
+        a.cap(balance(p));a.save(p);
         p.sendSystemMessage(Component.literal("Гонорар +"+a.fee));
         win(p,34);win(p,35);
         if(a.books>=10)win(p,36);
@@ -82,21 +87,23 @@ public final class Economy {
         }
     }
 
-    public static void purchase(ServerPlayer p,int cost){
-        Account a=get(p);
-        a.cap(balance(p)+cost);
-        if(cost>0 && a.profits>=cost){
-            a.profits-=cost;win(p,117);
-        }else if(cost>0 && a.royalties>=cost){
-            a.royalties-=cost;win(p,116);
-        }
-        a.cap(balance(p));
-        a.save(p);
+    /** Assign known physical funds once, before a new transaction can alter attribution. */
+    public static void purchase(ServerPlayer p,int cost){purchase(p,cost,true);}
+    public static void purchase(ServerPlayer p,int cost,boolean pizza){
+        if(cost<=0)return;
+        Account a=get(p);a.cap(balance(p)+cost);
+        int profitSpent=0,royaltySpent=0;
+        if(a.profits>=cost){profitSpent=cost;if(pizza)win(p,117);}
+        else if(a.royalties>=cost){royaltySpent=cost;if(pizza)win(p,116);}
+        else {royaltySpent=Math.min(a.royalties,cost);profitSpent=Math.min(a.profits,cost-royaltySpent);}
+        a.royalties-=royaltySpent;a.profits-=profitSpent;
+        a.recentFeeRemaining=Math.max(0,a.recentFeeRemaining-royaltySpent);
+        a.cap(balance(p));a.save(p);
     }
 
     static int payout(int stake,boolean success){return success?Math.multiplyExact(stake,2):0;}
     static int trade(ServerPlayer p,int choice,int size){
-        if(!p.isAlive()||p.isSpectator()||!p.isHolding(item("phone"))||choice<-ASSETS.length||choice>ASSETS.length)return 0;
+        if(!p.isAlive()||p.isSpectator()||Stands.frozen(p)||!p.isHolding(item("phone"))||choice<-ASSETS.length||choice>ASSETS.length)return 0;
         Account a=get(p);
         if(choice==0){win(p,24);a.send(p,false);return 1;}
         int total=balance(p);
@@ -108,8 +115,14 @@ public final class Economy {
         a.direction=Integer.signum(choice);
         a.all=size==total;
         long started=System.currentTimeMillis();
-        a.royaltyAtBet=a.fee>0&&a.royalties>=a.fee&&size>=a.fee&&started-a.signedAt>=0&&started-a.signedAt<=60000;
-        a.reservedFee=a.royaltyAtBet?a.fee:0;
+        a.reservedRoyalties=Math.min(size,a.royalties);
+        a.reservedProfits=Math.min(size-a.reservedRoyalties,a.profits);
+        a.reservedFee=Math.min(a.recentFeeRemaining,a.reservedRoyalties);
+        a.reservedFeeSignedAt=a.signedAt;
+        a.royaltyAtBet=a.fee>0&&a.reservedFee==a.fee&&started-a.signedAt>=0&&started-a.signedAt<=50000;
+        a.royalties-=a.reservedRoyalties;a.profits-=a.reservedProfits;
+        a.recentFeeRemaining-=a.reservedFee;
+        a.ledgerReserved=true;
         a.due=started+10000;
         a.save(p);
         win(p,25);
@@ -120,9 +133,16 @@ public final class Economy {
         return 1;
     }
 
-    static void settle(ServerPlayer p,Account a){
+    static boolean settle(ServerPlayer p,Account a){return settle(p,a,ThreadLocalRandom.current().nextBoolean());}
+    /** Accept only the still-pending persisted ticket, so stale calls cannot double-pay. */
+    static boolean settle(ServerPlayer p,Account ticket,boolean success){
+        Account a=get(p);
+        if(ticket.stake<=0||a.stake<=0||ticket.stake!=a.stake||ticket.due!=a.due||a.asset<0||a.asset>=ASSETS.length)return false;
         int n=a.stake;
-        boolean success=ThreadLocalRandom.current().nextBoolean();
+        if(a.ledgerReserved&&success){
+            a.royalties+=a.reservedRoyalties;a.profits+=a.reservedProfits;
+            if(a.signedAt==a.reservedFeeSignedAt)a.recentFeeRemaining+=a.reservedFee;
+        }
         int delta=success?n:-n;
         a.net+=delta;
         a.streak=success?Math.max(0,a.streak)+1:Math.min(0,a.streak)-1;
@@ -133,9 +153,14 @@ public final class Economy {
             Core.sound(p,"economy.win");
             if(a.streak>=3)win(p,28);
         }else{
-            if(a.royaltyAtBet&&a.reservedFee>0&&n>=a.reservedFee)win(p,32);
-            a.profits=Math.max(0,a.profits-Math.max(0,n-a.royalties));
-            a.royalties=Math.max(0,a.royalties-n);
+            long signed=a.ledgerReserved?a.reservedFeeSignedAt:a.signedAt;
+            long elapsed=System.currentTimeMillis()-signed;
+            if(a.royaltyAtBet&&a.reservedFee>0&&n>=a.reservedFee&&elapsed>=0&&elapsed<=60000)win(p,32);
+            if(!a.ledgerReserved){ // migrate a pending ticket created before this version
+                a.profits=Math.max(0,a.profits-Math.max(0,n-a.royalties));
+                a.royalties=Math.max(0,a.royalties-n);
+                a.recentFeeRemaining=Math.min(a.recentFeeRemaining,a.royalties);
+            }
             win(p,27);
             Core.sound(p,"economy.loss");
             if(a.streak<=-3)win(p,29);
@@ -145,9 +170,8 @@ public final class Economy {
         p.sendSystemMessage(Component.literal(result));
         a.history=result+"   "+a.history.split("   ")[0];
         a.stake=0;
-        a.royaltyAtBet=false;a.reservedFee=0;
-        a.save(p);
-        a.send(p,false);
+        a.royaltyAtBet=false;a.reservedFee=0;a.reservedRoyalties=0;a.reservedProfits=0;a.reservedFeeSignedAt=0;a.ledgerReserved=false;
+        a.cap(balance(p));a.save(p);a.send(p,false);return true;
     }
 
     public static void init(){
@@ -168,12 +192,16 @@ public final class Economy {
             .then(Commands.argument("size",IntegerArgumentType.integer(0,Integer.MAX_VALUE/2))
             .executes(c->trade(c.getSource().getPlayerOrException(),
                 IntegerArgumentType.getInteger(c,"choice"),IntegerArgumentType.getInteger(c,"size")))))));
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
+            Account a=get(old);a.save(next);
+        });
         ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%5!=0)return;
             for(ServerPlayer p:server.getPlayerList().getPlayers()){
                 if(!p.isAlive())continue;
                 Account a=get(p);
                 if(a.stake>0&&System.currentTimeMillis()>=a.due)settle(p,a);
+                else {int before=a.royalties+a.profits;a.cap(balance(p));if(a.royalties+a.profits!=before)a.save(p);}
                 if(p.getInventory().contains(item("phone").getDefaultInstance()))win(p,23);
                 int cash=balance(p);
                 if(cash>0)win(p,6);

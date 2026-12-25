@@ -51,15 +51,20 @@ public final class Literature {
 
     private record Web(ServerLevel level, Vec3 point,long end,float damage){}
     private static final Map<ServerPlayer,Web> webs=new WeakHashMap<>();
-    private static final Map<ServerPlayer,Long> cooldown=new WeakHashMap<>();
+    private static final String WEB_COOLDOWN="nadya.web.cooldown:";
+    static long webCooldown(ServerPlayer p){
+        for(String tag:p.getTags())if(tag.startsWith(WEB_COOLDOWN))try{return Math.max(0,Long.parseLong(tag.substring(WEB_COOLDOWN.length()))-p.getServer().overworld().getGameTime());}catch(NumberFormatException ignored){}
+        return 0;
+    }
+    private static void setWebCooldown(ServerPlayer p){p.getTags().removeIf(t->t.startsWith(WEB_COOLDOWN));p.addTag(WEB_COOLDOWN+(p.getServer().overworld().getGameTime()+6000));}
     public static boolean catchFall(ServerPlayer p,DamageSource source,float amount){
         long now=p.level().getGameTime();
         if(!source.is(DamageTypes.FALL)||!wearing(p,EquipmentSlot.FEET,0)
-                ||cooldown.getOrDefault(p,0L)>now)return false;
+                ||webCooldown(p)>0)return false;
         Vec3 point=p.position();
         if(p.level().noCollision(p,p.getBoundingBox().move(0,1,0)))point=point.add(0,1,0);
         webs.put(p,new Web(p.level(),point,now+100,amount));
-        cooldown.put(p,now+6000);
+        setWebCooldown(p);
         return true;
     }
     private static void webTick(ServerPlayer p){
@@ -126,11 +131,11 @@ public final class Literature {
     }
     private static void sniff(ServerPlayer p){
         var l=p.level();
-        boolean dodo=!l.getEntitiesOfClass(Villager.class,p.getBoundingBox().inflate(128),
-            v->v.getTags().contains("nadya_npc_1")&&p.distanceToSqr(v)<=16384).isEmpty();
-        if(dodo)win(p,64);
+        var vendors=l.getEntitiesOfClass(Villager.class,p.getBoundingBox().inflate(128),
+            v->v.isAlive()&&v.getTags().contains("nadya_npc_1")&&p.distanceToSqr(v)<=16384);
+        boolean dodo=!vendors.isEmpty();if(dodo)win(p,64);
         int r=dodo?128:32;
-        Set<BlockPos> pts=new LinkedHashSet<>();
+        Set<BlockPos> pts=new LinkedHashSet<>();vendors.forEach(v->pts.add(v.blockPosition()));
         for(var e:l.getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(r),
                 e->e.distanceToSqr(p)<=r*r&&food(e.getItem())))pts.add(e.blockPosition());
         int cx=p.chunkPosition().x,cz=p.chunkPosition().z;
@@ -145,7 +150,7 @@ public final class Literature {
                 }
             }
         }
-        ServerPlayNetworking.send(p,new Scent(pts.stream().limit(256).toList()));
+        if(ServerPlayNetworking.canSend(p,Scent.TYPE))ServerPlayNetworking.send(p,new Scent(pts.stream().limit(256).toList()));
     }
     private static void books(ServerPlayer p){
         var inv=p.getInventory();
@@ -168,6 +173,9 @@ public final class Literature {
         if(mask==15)win(p,67);
     }
     public static void init(){
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
+            for(String tag:old.getTags())if(tag.startsWith(WEB_COOLDOWN))next.addTag(tag);
+        });
         PayloadTypeRegistry.playS2C().register(Scent.TYPE,BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list(256))
             .map(Scent::new,Scent::points));
         ServerTickEvents.END_WORLD_TICK.register(l->{

@@ -27,7 +27,6 @@ public final class Pets {
     public static final EntityType<Elisey> ELISEY = register("elisey", Elisey::new, .9f, 1.4f);
     public static final EntityType<Puff> PUFF = register("puff", Puff::new, .6f, .7f);
     private static final Map<ServerPlayer, Cat> sleepers = new WeakHashMap<>();
-    private static final Map<ServerPlayer, Long> cocoaUntil = new WeakHashMap<>();
 
     private static <T extends Animal> EntityType<T> register(String id, EntityType.EntityFactory<T> factory,
                                                               float width, float height) {
@@ -140,10 +139,6 @@ public final class Pets {
         }
     }
 
-    public static void cocoa(ServerPlayer p, int durationTicks) {
-        cocoaUntil.put(p, p.level().getGameTime() + durationTicks);
-    }
-
     private static void release(ServerPlayer p) {
         Cat cat = sleepers.remove(p);
         if (cat != null) cat.setLying(false);
@@ -175,7 +170,7 @@ public final class Pets {
         cat.setLying(true);
         if (p.tickCount % 10 == 0) {
             Core.win(p, 103);
-            if (grey(cat) && cocoaUntil.getOrDefault(p, 0L) > p.level().getGameTime()
+            if (grey(cat) && Drinks.cocoaActive(p)
                     && !p.level().getEntitiesOfClass(Wolf.class, p.getBoundingBox().inflate(8),
                         w -> w.isAlive() && w.isOwnedBy(p) && samoyed(w)).isEmpty()) Core.win(p, 110);
         }

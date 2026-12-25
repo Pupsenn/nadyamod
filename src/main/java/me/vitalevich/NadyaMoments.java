@@ -1,7 +1,11 @@
 package me.vitalevich;
 
 import java.util.*;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.*;
+import net.fabricmc.fabric.api.networking.v1.*;
+import net.minecraft.network.codec.*;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.chat.Component;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
@@ -14,29 +18,34 @@ import net.minecraft.world.phys.Vec3;
 /** Server validates the accomplishments rather than trusting a client-supplied number. */
 public final class NadyaMoments {
     private static final Map<ServerPlayer,State> states=new WeakHashMap<>();
+    private static final Map<LivingEntity,Long> appearances=new WeakHashMap<>();
+    public record Reaction(int kind) implements CustomPacketPayload {
+        public static final Type<Reaction> TYPE=new Type<>(Core.id("reaction"));
+        @Override public Type<Reaction> type(){return TYPE;}
+    }
     private static class State {
         Vec3 last;
         int gaze,target=-1,diamonds=-1;
-        long poseUntil;
         boolean falling;
         final Set<Integer> bosses=new HashSet<>();
     }
     private static State state(ServerPlayer player){return states.computeIfAbsent(player,k->new State());}
-    public static boolean pose(ServerPlayer p){
-        if(!p.isAlive()||p.isSpectator()||Stands.frozen(p))return false;
-        var s=state(p);long now=p.level().getGameTime();
-        if(s.poseUntil>now)return false;
-        s.poseUntil=now+72;Core.win(p,147);return true;
-    }
-    private static boolean posing(ServerPlayer p){return state(p).poseUntil>p.level().getGameTime();}
+    public static boolean pose(ServerPlayer p){return PlayerPose.request(p,0);}
+    private static boolean posing(ServerPlayer p){return PlayerPose.posing(p);}
     public static void reaction(ServerPlayer p,int n){
-        if(n<0||n>3)return;
+        if(n<0||n>3||!ServerPlayNetworking.canSend(p,Reaction.TYPE))return;
+        ServerPlayNetworking.send(p,new Reaction(n));
         p.addTag("nadya.joseph."+n);
         for(int i=0;i<4;i++)if(!p.getTags().contains("nadya.joseph."+i))return;
         Core.win(p,153);
     }
     public static void init(){
+        PayloadTypeRegistry.playS2C().register(Reaction.TYPE,StreamCodec.composite(ByteBufCodecs.INT,Reaction::kind,Reaction::new));
+        ServerEntityEvents.ENTITY_LOAD.register((entity,level)->{
+            if(entity instanceof LivingEntity boss&&BossSystem.boss(boss)&&boss.addTag("nadya.appearance.seen"))appearances.put(boss,level.getGameTime()+160);
+        });
         ServerTickEvents.END_WORLD_TICK.register(level->{
+            appearances.entrySet().removeIf(x->x.getKey().level()==level&&(x.getKey().isRemoved()||x.getValue()<=level.getGameTime()));
             for(ServerPlayer p:level.players()){
                 if(!p.isAlive()||p.isSpectator())continue;
                 State s=state(p);
@@ -60,9 +69,11 @@ public final class NadyaMoments {
                     for(var boss:level.getEntitiesOfClass(LivingEntity.class,p.getBoundingBox().inflate(48),BossSystem::boss)){
                         if(!boss.isAlive()||!p.hasLineOfSight(boss))continue;
                         current.add(boss.getId());
-                        if(!s.bosses.contains(boss.getId())&&p.hasLineOfSight(boss)){Core.win(p,145);reaction(p,3);}
+                        if(!s.bosses.contains(boss.getId())&&appearances.getOrDefault(boss,0L)>level.getGameTime()){
+                            Core.win(p,145);reaction(p,3);p.displayClientMessage(Component.literal("§5ゴゴゴゴ"),true);
+                        }
                     }
-                    if(!current.isEmpty()&&(BossSystem.fightingAny(p)||level.getEntitiesOfClass(LivingEntity.class,p.getBoundingBox().inflate(32),e->e.getType()==EntityType.WITHER||e.getType()==EntityType.ENDER_DRAGON).stream().anyMatch(LivingEntity::isAlive)))Core.win(p,150);
+                    if(!current.isEmpty()&&BossSystem.fightingAny(p))Core.win(p,150);
                     s.bosses.clear();s.bosses.addAll(current);
                 }
             }

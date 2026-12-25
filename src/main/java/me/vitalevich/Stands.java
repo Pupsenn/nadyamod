@@ -57,6 +57,8 @@ public final class Stands {
  static final String ON="stand_active",V="nadya_vamp",U="nadya_ultimate";
  static final Map<ServerPlayer,Stands> states=new WeakHashMap<>();
  static final String COOLDOWN="nadya.stand.until:";
+ static final String CURE_PENDING="nadya.vamp.cure:";
+ static final int CURE_TICKS=1200;
  static long clock(ServerPlayer p){return p.getServer().overworld().getGameTime();}
  static int cooldownTicks(boolean tea){return tea?140:200;}
  static int remaining(ServerPlayer p){
@@ -72,8 +74,34 @@ public final class Stands {
   if(n>0)p.addTag(COOLDOWN+(clock(p)+n));
   state(p).cd=n;
  }
+ // The common overworld game clock avoids duration resets on reconnect,
+ // dimensions and death. No extra item can extend a pending treatment.
+ static long cureDeadline(Iterable<String> tags,long now){
+  long best=0;for(String tag:tags)if(tag.startsWith(CURE_PENDING)){
+   try{long n=Long.parseLong(tag.substring(CURE_PENDING.length()));if(n>0&&n<=now+CURE_TICKS&&(best==0||n<best))best=n;}
+   catch(NumberFormatException ignored){}
+  }return best;
+ }
+ static long cureDeadline(ServerPlayer p){return cureDeadline(p.getTags(),clock(p));}
+ static boolean startCure(ServerPlayer p,ItemStack apple){
+  if(!p.getTags().contains(V)||!apple.is(Items.GOLDEN_APPLE)||apple.isEmpty()||!p.hasEffect(MobEffects.WEAKNESS)||cureDeadline(p)>0)return false;
+  p.getTags().removeIf(t->t.startsWith(CURE_PENDING));
+  if(!p.addTag(CURE_PENDING+(clock(p)+CURE_TICKS)))return false;
+  apple.shrink(1);p.removeEffect(MobEffects.WEAKNESS);p.getInventory().setChanged();msg(p,"Лечение вампиризма: 60 секунд.");return true;
+ }
+ static void finishCure(ServerPlayer p){
+  long deadline=cureDeadline(p);
+  if(!p.getTags().contains(V)||deadline==0){p.getTags().removeIf(t->t.startsWith(CURE_PENDING));return;}
+  if(deadline<=clock(p)){
+   p.getTags().removeIf(t->t.startsWith(CURE_PENDING));p.removeTag(V);p.removeTag(U);msg(p,"Вы снова человек.");
+  }
+ }
  static Stands state(ServerPlayer p){return states.computeIfAbsent(p,x->new Stands());}
  static final long REWIND_TICKS=1200L;
+ static final int MAX_REWIND_PLAYERS=64;
+ static final String REWIND_CHECKPOINT="nadya.rewind.v1:";
+ static final String BOMB_PENDING="nadya.bomb.pending:";
+ static final Map<UUID,ArrayDeque<Frame>> histories=new LinkedHashMap<>(16,.75f,true);
  static final int FREEZE_TICKS=100, FREEZE_LIMIT=128, FAST_TICKS=200;
  static final String BOMB_OWNER="nadya_bomb_owner",BOMB_TOKEN="nadya_bomb_token",PEARL="nadya_pearl_meal";
  static final String DOOR_CONSENT="nadya_door_consent";
@@ -82,26 +110,25 @@ public final class Stands {
  static final Map<ServerLevel,LinkedHashMap<BlockPos,Placed>> placed=new WeakHashMap<>();
  static final Map<ServerLevel,ArrayDeque<ReplayFrame>> replays=new WeakHashMap<>();
  static final ThreadLocal<UUID> STAND_ATTACKER=new ThreadLocal<>();
- int cd,phase,heal;
- String bombToken;
+ int cd,phase;
  UUID doorTarget,aggressor;
  long doorUntil,aggressorUntil;
  BlockPos route;
  long routeUntil;
- ArrayDeque<Frame> history=new ArrayDeque<>();
+ boolean replayAwarded;
  ArrayDeque<Broken> broken=new ArrayDeque<>();
  ArrayDeque<ReplayFrame> playback=new ArrayDeque<>();
- record Frame(long tick,Vec3 pos,float hp,List<ItemStack> inventory){}
+ record Frame(long tick,String dimension,Vec3 pos,float hp,List<ItemStack> inventory){}
  record Placed(UUID owner,BlockState state){}
  record Broken(BlockPos pos,BlockState state,long tick){}
  record FrozenAnchor(Vec3 pos,Vec3 velocity,float yaw,float pitch){}
  record ReplayFrame(UUID player,long tick,Vec3 pos,int action,float yaw,float pitch){}
  static final class FreezeField {
-  final UUID owner; final Vec3 center; final long until;
+  final UUID owner; final Vec3 center; final long until; boolean awarded;
   final LinkedHashMap<UUID,FrozenAnchor> anchors=new LinkedHashMap<>();
   FreezeField(ServerPlayer p){owner=p.getUUID();center=p.position();until=p.level().getGameTime()+FREEZE_TICKS;}
  }
- record FastField(UUID owner,long until){}
+ static final class FastField {final UUID owner;final long until;boolean awarded;FastField(UUID owner,long until){this.owner=owner;this.until=until;}UUID owner(){return owner;}long until(){return until;}}
  static int id(ServerPlayer p){
   for(int i=0;i<15;i++)if(p.getTags().contains("ability"+i))return i;
   return -1;
@@ -153,20 +180,21 @@ public final class Stands {
    })).then(literal("rule").then(net.minecraft.commands.Commands.argument("rule",StringArgumentType.word()).executes(c->{
     var p=c.getSource().getPlayerOrException();return state(p).doorRule(p,StringArgumentType.getString(c,"rule"))?1:0;
    }))));
-   root.then(literal("locate").then(net.minecraft.commands.Commands.argument("target",StringArgumentType.word()).executes(c->{
+   root.then(literal("bomb").then(literal("cancel").executes(c->{var p=c.getSource().getPlayerOrException();if(!activePower(p,2))return 0;String token=pendingBomb(p);if(!consumeBombRight(p,token))return 0;msg(p,"Killer Queen: метка обезврежена.");return 1;})));
+  root.then(literal("locate").then(net.minecraft.commands.Commands.argument("target",StringArgumentType.word()).executes(c->{
     var p=c.getSource().getPlayerOrException();return state(p).locate(p,StringArgumentType.getString(c,"target"))?1:0;
    })));
    d.register(root);
   });
   net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM.register((old,next,alive)->{
-   for(String tag:old.getTags())if(tag.startsWith("ability")||tag.startsWith(COOLDOWN)||tag.startsWith("cast")||tag.equals(V)||tag.equals(U))next.addTag(tag);
+   for(String tag:old.getTags())if(tag.startsWith("ability")||tag.startsWith(COOLDOWN)||tag.startsWith(CURE_PENDING)||tag.startsWith(BOMB_PENDING)||(alive&&tag.startsWith(REWIND_CHECKPOINT))||tag.startsWith("cast")||tag.equals(V)||tag.equals(U))next.addTag(tag);
   });
   ServerTickEvents.START_WORLD_TICK.register(Stands::freezeStart);
   ServerTickEvents.END_WORLD_TICK.register(l->{
    freezeEnd(l);accelerate(l);recordReplay(l);
    for(var p:l.players())if(p.isAlive())state(p).tick(p);
   });
-  ServerLifecycleEvents.SERVER_STOPPED.register(server->{freezes.clear();fastFields.clear();placed.clear();replays.clear();states.clear();});
+  ServerLifecycleEvents.SERVER_STOPPED.register(server->{freezes.clear();fastFields.clear();placed.clear();replays.clear();states.clear();histories.clear();});
   PlayerBlockBreakEvents.AFTER.register((world,player,pos,prior,be)->{
    if(!(player instanceof ServerPlayer p)||!(world instanceof ServerLevel l))return;
    var claims=placed.get(l);if(claims!=null)claims.remove(pos);
@@ -197,6 +225,7 @@ public final class Stands {
    return true;
   });
   ServerLivingEntityEvents.AFTER_DEATH.register((e,d)->{
+   if(e instanceof ServerPlayer player)clearRewind(player);
    UUID owner=STAND_ATTACKER.get();
    if(owner!=null&&e.getTags().contains(BossSystem.K)&&e.level() instanceof ServerLevel l){
     var p=l.getServer().getPlayerList().getPlayer(owner);if(p!=null)Core.win(p,174);
@@ -211,14 +240,15 @@ public final class Stands {
     if(j==-1&&i>=0){
      CustomData.update(DataComponents.CUSTOM_DATA,x,t->t.putInt("power",i));
      x.set(DataComponents.CUSTOM_NAME,Component.literal(names[i]));
-     p.removeTag("ability"+i);p.removeTag(ON);state(p).clearTransient();visual(p,4);
+     p.removeTag("ability"+i);p.removeTag(ON);if(i==3)clearRewind(p);state(p).clearTransient();visual(p,4);
     }else if(j>=0&&j<15&&i<0){
      p.addTag("ability"+j);x.remove(DataComponents.CUSTOM_DATA);x.remove(DataComponents.CUSTOM_NAME);state(p).clearTransient();Core.win(p,120);
     }
    }else if(x.is(Core.item("red_stone"))&&p.getTags().contains(V)&&p.addTag(U)){
     x.shrink(1);Core.win(p,123);
    }else if(p.getTags().contains(V)&&x.has(DataComponents.FOOD)){
-    if(x.is(Items.GOLDEN_APPLE)&&p.hasEffect(MobEffects.WEAKNESS)){x.shrink(1);state(p).heal=1200;p.removeEffect(MobEffects.WEAKNESS);}
+    if(x.is(Items.GOLDEN_APPLE)&&cureDeadline(p)>0){msg(p,"Лечение уже идёт.");return InteractionResult.FAIL;}
+    if(x.is(Items.GOLDEN_APPLE)&&p.hasEffect(MobEffects.WEAKNESS)){if(!startCure(p,x))return InteractionResult.FAIL;}
     else if(!p.getTags().contains(U))return InteractionResult.FAIL;
     else return InteractionResult.PASS;
    }else return InteractionResult.PASS;
@@ -233,15 +263,16 @@ public final class Stands {
   else e.teleportTo(v.x,v.y,v.z);
  }
  ServerLevel world;
- void clearTransient(){history.clear();broken.clear();playback.clear();route=null;doorTarget=null;bombToken=null;phase=0;}
+ void clearTransient(){broken.clear();playback.clear();route=null;doorTarget=null;phase=0;}
  void tick(ServerPlayer p){
   var l=p.level();
   if(world!=l){world=l;clearTransient();}
   cd=remaining(p);
   if(phase>0)phase--;
-  if(heal>0&&--heal==0){p.removeTag(V);p.removeTag(U);}
+  finishCure(p);
   if(p.getTags().contains(ON)&&id(p)==10&&!playback.isEmpty()&&l.getGameTime()%10==0){
    var f=playback.removeFirst();if(l.hasChunkAt(BlockPos.containing(f.pos))){
+    if(!replayAwarded){replayAwarded=true;recordCast(p,10,true);}
     l.sendParticles(f.action==2?ParticleTypes.CRIT:f.action==1?ParticleTypes.CLOUD:ParticleTypes.END_ROD,
       f.pos.x,f.pos.y+.7,f.pos.z,3,.12,.18,.12,0);
     double yaw=Math.toRadians(f.yaw),pitch=Math.toRadians(f.pitch);
@@ -253,10 +284,8 @@ public final class Stands {
   if(route!=null&&l.getGameTime()%10==0)routeTick(p);
   if(p.tickCount%20!=0)return;
   visual(p,0);
-  if(id(p)==3&&!p.isSpectator()&&!p.isPassenger()){
-   history.addLast(new Frame(clock(p),p.position(),p.getHealth(),snapshotInventory(p)));
-   while(history.size()>63)history.removeFirst();
-  }else if(id(p)!=3)history.clear();
+  if(id(p)==3&&!p.isSpectator()&&!p.isPassenger())recordRewind(p);
+  else if(id(p)!=3)clearRewind(p);
   int n=0;
   for(String k:"arrow mask red_stone disc ball".split(" ")){
    if(p.getInventory().countItem(Core.item(k))>0){p.addTag("got_"+k);Core.win(p,118);
@@ -298,16 +327,47 @@ public final class Stands {
   return l.hasChunkAt(BlockPos.containing(box.minX,box.minY,box.minZ))&&l.hasChunkAt(BlockPos.containing(box.maxX,box.maxY,box.maxZ))&&
     l.getWorldBorder().isWithinBounds(BlockPos.containing(pos))&&p.mayInteract(l,BlockPos.containing(pos))&&l.noCollision(p,box);
  }
+ static String dimension(ServerPlayer p){return p.level().dimension().location().toString();}
+ static boolean eligibleFrame(Frame candidate,long target,String dimension){
+  return candidate!=null&&candidate.dimension.equals(dimension)&&candidate.tick<=target&&target-candidate.tick<=40&&candidate.hp>0&&Float.isFinite(candidate.hp)&&Double.isFinite(candidate.pos.x)&&Double.isFinite(candidate.pos.y)&&Double.isFinite(candidate.pos.z);
+ }
+ static String encodeCheckpoint(Frame f){return REWIND_CHECKPOINT+f.tick+"|"+f.dimension+"|"+f.pos.x+"|"+f.pos.y+"|"+f.pos.z+"|"+f.hp;}
+ static Frame parseCheckpoint(String tag){
+  if(tag==null||!tag.startsWith(REWIND_CHECKPOINT)||tag.length()>240)return null;
+  try{String[] a=tag.substring(REWIND_CHECKPOINT.length()).split("\\|",-1);if(a.length!=6||a[1].isBlank())return null;
+   long tick=Long.parseLong(a[0]);String dimension=a[1];Vec3 pos=new Vec3(Double.parseDouble(a[2]),Double.parseDouble(a[3]),Double.parseDouble(a[4]));float hp=Float.parseFloat(a[5]);
+   if(tick<0||!Float.isFinite(hp)||hp<=0||!Double.isFinite(pos.x)||!Double.isFinite(pos.y)||!Double.isFinite(pos.z))return null;
+   return new Frame(tick,dimension,pos,hp,null);
+  }catch(NumberFormatException ignored){return null;}
+ }
+ static Frame bestCheckpoint(ServerPlayer p,long target,String dim){
+  Frame best=null;for(String tag:p.getTags()){Frame candidate=parseCheckpoint(tag);if(eligibleFrame(candidate,target,dim)&&(best==null||candidate.tick>best.tick))best=candidate;}return best;
+ }
+ static void clearRewind(ServerPlayer p){histories.remove(p.getUUID());p.getTags().removeIf(t->t.startsWith(REWIND_CHECKPOINT));}
+ static void recordRewind(ServerPlayer p){
+  long now=clock(p);var history=histories.computeIfAbsent(p.getUUID(),x->new ArrayDeque<>());
+  while(histories.size()>MAX_REWIND_PLAYERS)histories.remove(histories.keySet().iterator().next());
+  history.removeIf(f->now-f.tick>REWIND_TICKS+40||f.tick>now);
+  String dim=dimension(p);history.addLast(new Frame(now,dim,p.position(),p.getHealth(),snapshotInventory(p)));
+  while(history.size()>63)history.removeFirst();
+  // Retain a bounded ring of position/HP-only checkpoints in ordinary player
+  // save data so a normal server restart does not invent or erase recent facts.
+  // Inventory stacks remain memory-only and can never be recreated after restart.
+  p.getTags().removeIf(t->{if(!t.startsWith(REWIND_CHECKPOINT))return false;Frame f=parseCheckpoint(t);return f==null||f.tick>=now||now-f.tick>REWIND_TICKS+40;});
+  var ordered=p.getTags().stream().filter(t->t.startsWith(REWIND_CHECKPOINT)).sorted(Comparator.comparingLong(t->parseCheckpoint(t).tick)).toList();
+  for(int n=0;n<ordered.size()-62;n++)p.removeTag(ordered.get(n));
+  p.addTag(encodeCheckpoint(history.getLast()));
+ }
  boolean rewind(ServerPlayer p){
-  if(world!=p.level()||p.isPassenger())return false;
-  long target=clock(p)-REWIND_TICKS;Frame f=null;
-  for(Frame candidate:history)if(candidate.tick<=target&&target-candidate.tick<=40)f=candidate;
-  if(f==null||f.tick>target||target-f.tick>40||f.hp<=0||!safePosition(p,f.pos))return false;
-  if(sameInventory(f.inventory,snapshotInventory(p))){
+  if(p.isPassenger())return false;
+  long target=clock(p)-REWIND_TICKS;String dim=dimension(p);Frame f=bestCheckpoint(p,target,dim);
+  var history=histories.get(p.getUUID());if(history!=null)for(Frame candidate:history)if(eligibleFrame(candidate,target,dim)&&(f==null||candidate.tick>=f.tick))f=candidate;
+  if(!eligibleFrame(f,target,dim)||!safePosition(p,f.pos))return false;
+  if(f.inventory!=null&&sameInventory(f.inventory,snapshotInventory(p))){
    var inv=p.getInventory();for(int n=0;n<f.inventory.size();n++)inv.setItem(n,f.inventory.get(n).copy());inv.setChanged();
   }else msg(p,"Bites the Dust: предметы изменились; инвентарь сохранён без дублирования.");
   warp(p,f.pos);p.setHealth(Math.min(f.hp,p.getMaxHealth()));p.clearFire();p.fallDistance=0;p.setDeltaMovement(Vec3.ZERO);
-  history.clear();award(p,3,true);setCooldown(p,cooldownTicks(Drinks.teaBoost(p))*6);return true;
+  clearRewind(p);award(p,3,true);setCooldown(p,cooldownTicks(Drinks.teaBoost(p))*6);return true;
  }
  static boolean activePower(ServerPlayer p,int i){return p.isAlive()&&!p.isSpectator()&&!frozen(p)&&id(p)==i&&p.getTags().contains(ON);}
  static ServerPlayer owner(ServerLevel l,UUID id){var p=l.getServer().getPlayerList().getPlayer(id);return p!=null&&p.level()==l?p:null;}
@@ -334,10 +394,14 @@ public final class Stands {
   }
   freezes.remove(l);
  }
+ static void recordTimeStop(ServerLevel l,FreezeField f){
+  if(f.awarded||f.anchors.isEmpty())return;var p=owner(l,f.owner);if(p==null)return;f.awarded=true;recordCast(p,0,true);
+  if(BossSystem.frogsNear(p))Core.win(p,154);
+ }
  static void freezeStart(ServerLevel l){
   var f=freezes.get(l);if(f==null)return;var p=owner(l,f.owner);
   if(f.until<=l.getGameTime()||p==null||!p.isAlive()||id(p)!=0||!p.getTags().contains(ON)){releaseFreeze(l,f);return;}
-  capture(l,f);
+  capture(l,f);recordTimeStop(l,f);
  }
  static void freezeEnd(ServerLevel l){
   var f=freezes.get(l);if(f==null)return;
@@ -351,7 +415,7 @@ public final class Stands {
  boolean freezeWorld(ServerPlayer p){
   if(freezes.containsKey(p.level()))return false;
   var f=new FreezeField(p);freezes.put(p.level(),f);capture(p.level(),f);freezeEnd(p.level());
-  if(BossSystem.frogsNear(p))Core.win(p,154);return true;
+  recordTimeStop(p.level(),f);return true;
  }
  void prediction(ServerPlayer p){
   var l=p.level();var motion=p.getDeltaMovement();var step=motion.lengthSqr()<.01?p.getLookAngle().scale(.2):motion;
@@ -381,25 +445,38 @@ public final class Stands {
   var tag=x.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag();
   return tag.getStringOr(BOMB_TOKEN,"").equals(token)&&tag.getStringOr(BOMB_OWNER,"").equals(p.getUUID().toString());
  }
+ static String pendingBomb(ServerPlayer p){
+  for(String tag:p.getTags())if(tag.startsWith(BOMB_PENDING)){
+   try{String token=tag.substring(BOMB_PENDING.length());return UUID.fromString(token).toString();}
+   catch(IllegalArgumentException ignored){}
+  }return null;
+ }
+ static boolean consumeBombRight(ServerPlayer p,String token){
+  if(token==null||!token.equals(pendingBomb(p)))return false;
+  // Invalidate all copied/split matching stacks before performing any world effect.
+  return p.getTags().removeIf(t->t.startsWith(BOMB_PENDING));
+ }
  boolean armBomb(ServerPlayer p){
-  var x=p.getMainHandItem();if(x.isEmpty()||bombToken!=null)return false;
-  bombToken=UUID.randomUUID().toString();
-  CustomData.update(DataComponents.CUSTOM_DATA,x,t->{t.putString(BOMB_OWNER,p.getUUID().toString());t.putString(BOMB_TOKEN,bombToken);});
-  Core.win(p,130);msg(p,"Killer Queen: предмет помечен. X — взорвать." );visual(p,2);return true;
+  var x=p.getMainHandItem();if(x.isEmpty()||pendingBomb(p)!=null)return false;
+  var token=UUID.randomUUID().toString();
+  if(!p.addTag(BOMB_PENDING+token))return false;
+  CustomData.update(DataComponents.CUSTOM_DATA,x,t->{t.putString(BOMB_OWNER,p.getUUID().toString());t.putString(BOMB_TOKEN,token);});
+  recordCast(p,2,true);msg(p,"Killer Queen: предмет помечен. X — взорвать." );visual(p,2);return true;
  }
  boolean detonateBomb(ServerPlayer p){
-  if(bombToken==null)return false;var l=p.level();ItemStack charge=null;Vec3 at=null;ItemEntity drop=null;
+  String token=pendingBomb(p);if(token==null)return false;var l=p.level();ItemStack charge=null;Vec3 at=null;ItemEntity drop=null;
   for(int n=0;n<p.getInventory().getContainerSize();n++){
-   var x=p.getInventory().getItem(n);if(ownsBomb(p,x,bombToken)){charge=x;at=p.position().add(p.getLookAngle().scale(3));break;}
+   var x=p.getInventory().getItem(n);if(ownsBomb(p,x,token)){charge=x;at=p.position().add(p.getLookAngle().scale(3));break;}
   }
-  if(charge==null)for(var e:l.getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(64),e->ownsBomb(p,e.getItem(),bombToken))){
+  if(charge==null)for(var e:l.getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(64),e->ownsBomb(p,e.getItem(),token))){
    if(e.distanceToSqr(p)>4096)continue;drop=e;charge=e.getItem();at=e.position();break;
   }
   if(charge==null||at==null||!l.hasChunkAt(BlockPos.containing(at)))return false;
   if(!p.mayInteract(l,BlockPos.containing(at)))return false;
+  if(!consumeBombRight(p,token))return false;
   CustomData.update(DataComponents.CUSTOM_DATA,charge,t->{t.remove(BOMB_OWNER);t.remove(BOMB_TOKEN);});
   charge.shrink(1);if(drop!=null){if(charge.isEmpty())drop.discard();else drop.setItem(charge);}else p.getInventory().setChanged();
-  bombToken=null;UUID old=STAND_ATTACKER.get();STAND_ATTACKER.set(p.getUUID());
+  UUID old=STAND_ATTACKER.get();STAND_ATTACKER.set(p.getUUID());
   try{l.explode(p,at.x,at.y,at.z,4,Level.ExplosionInteraction.NONE);}
   finally{if(old==null)STAND_ATTACKER.remove();else STAND_ATTACKER.set(old);}
   return true;
@@ -484,6 +561,7 @@ public final class Stands {
   var f=fastFields.get(l);if(f==null)return;var p=owner(l,f.owner());
   long now=l.getGameTime();if(p==null||!p.isAlive()||id(p)!=8||!p.getTags().contains(ON)||now>=f.until()){fastFields.remove(l);return;}
   l.setDayTime(l.getDayTime()+1+(FAST_TICKS-(f.until()-now))/20);
+  if(!f.awarded){f.awarded=true;recordCast(p,8,true);}
   if(now%4==0){
    p.addEffect(new MobEffectInstance(MobEffects.SPEED,10,0));
    for(var e:l.getEntities(p,p.getBoundingBox().inflate(12),x->!(x instanceof ServerPlayer)&&!frozen(x))){
@@ -540,7 +618,7 @@ public final class Stands {
   var tape=replays.get(p.level());if(tape==null)return false;
   var candidates=tape.stream().filter(f->!f.player.equals(p.getUUID())&&f.pos.distanceToSqr(place)<=64).toList();
   if(candidates.isEmpty())return false;
-  ReplayFrame anchor=candidates.getLast();UUID who=anchor.player;playback.clear();
+  ReplayFrame anchor=candidates.getLast();UUID who=anchor.player;playback.clear();replayAwarded=false;
   // Replay the continuous recorded timeline around the requested location, not
   // disconnected visits to it. Only the original nearby sampled track is stored.
   long start=anchor.tick-100,end=anchor.tick+100;
@@ -559,7 +637,7 @@ public final class Stands {
    case "village"->pos=l.findNearestMapStructure(net.minecraft.tags.StructureTags.VILLAGE,p.blockPosition(),16,false);
    default->{return false;}
   }
-  if(pos==null)return false;route=pos.immutable();routeUntil=l.getGameTime()+2400;msg(p,"Paisley Park: маршрут "+route.toShortString());routeTick(p);award(p,11,true);return true;
+  if(pos==null)return false;route=pos.immutable();routeUntil=l.getGameTime()+2400;msg(p,"Paisley Park: маршрут "+route.toShortString());routeTick(p);award(p,11,!target.equals("item"));return true;
  }
  void routeTick(ServerPlayer p){
   if(id(p)!=11||!p.getTags().contains(ON)||p.level().getGameTime()>=routeUntil){route=null;return;}
@@ -621,11 +699,12 @@ public final class Stands {
   }
   return hurt;
  }
- void award(ServerPlayer p,int i,boolean specific){
-  setCooldown(p,cooldownTicks(Drinks.teaBoost(p)));visual(p,2);if(specific)Core.win(p,128+i);p.addTag("cast"+i);
+ static void recordCast(ServerPlayer p,int i,boolean specific){
+  if(specific)Core.win(p,128+i);p.addTag("cast"+i);
   for(int j=0;j<15;j++)if(!p.getTags().contains("cast"+j))return;
   Core.win(p,143);
  }
+ void award(ServerPlayer p,int i,boolean specific){setCooldown(p,cooldownTicks(Drinks.teaBoost(p)));visual(p,2);recordCast(p,i,specific);}
  void cast(ServerPlayer p,String op){
   int i=id(p);if(i<0){msg(p,"Нужна стрела стенда");return;}
   if(!p.isAlive()||p.isSpectator()||frozen(p))return;
@@ -643,7 +722,7 @@ public final class Stands {
   switch(i){
    case 0->success=freezeWorld(p);
    case 1->{prediction(p);if(extra)return;phase=80;p.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY,80));success=true;}
-   case 2->{if(!extra&&bombToken==null){armBomb(p);return;}success=detonateBomb(p);specific=false;}
+   case 2->{if(!extra&&pendingBomb(p)==null){if(!armBomb(p))msg(p,"Killer Queen: нужен предмет.");return;}success=detonateBomb(p);specific=false;}
    case 4->{if(extra||(!x.isDamaged()&&t==null))success=restoreBlock(p,hit.getLocation());
     if(!success&&!extra){specific=false;if(t!=null&&t!=p&&t.getHealth()<t.getMaxHealth()){t.heal(12);success=true;}
      else if(x.isDamaged()){x.setDamageValue(0);success=true;}}
@@ -661,7 +740,7 @@ public final class Stands {
    case 14->success=calamity(p);
    default->{return;}
   }
-  if(success){award(p,i,specific);if(extra)visual(p,3);}
+  if(success){if(i==0||i==8||i==10){setCooldown(p,cooldownTicks(Drinks.teaBoost(p)));visual(p,2);}else award(p,i,specific);if(extra)visual(p,3);}
   else msg(p,names[i]+": нет подходящей цели или условия не выполнены.");
  }
 }

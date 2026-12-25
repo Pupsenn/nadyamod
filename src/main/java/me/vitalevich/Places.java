@@ -5,6 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.networking.v1.*;
+import net.minecraft.network.codec.*;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -37,24 +40,30 @@ public final class Places {
         "Сырная","Пепперони","Ветчина и грибы","Четыре сыра","Додо","Мясная"};
     private static final int[] COST={15,10,25,30,100,100,150,200,250,300,400,450};
 
+    public record ShopVisual(int containerId,int role) implements CustomPacketPayload {
+        public static final Type<ShopVisual> TYPE=new Type<>(Core.id("shop_visual"));
+        @Override public Type<ShopVisual> type(){return TYPE;}
+    }
     public static void init(){
+        PayloadTypeRegistry.playS2C().register(ShopVisual.TYPE,StreamCodec.composite(ByteBufCodecs.INT,ShopVisual::containerId,ByteBufCodecs.INT,ShopVisual::role,ShopVisual::new));
         ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%20!=0||server.getPlayerCount()==0)return;
             ServerLevel l=server.overworld();
             Sites sites=l.getDataStorage().computeIfAbsent(Sites.TYPE);
-            if(sites.positions.size()<3) sites.generate(l);
+            sites.generate(l);
             for(ServerPlayer p:l.players()){
-                for(int i=0;i<sites.positions.size();i++){
-                    BlockPos pos=BlockPos.of(sites.positions.get(i));
-                    if(pos.closerToCenterThan(p.position(),8))win(p,i==0?9:i==1?111:33);
-
+                if(!p.isAlive()||p.isSpectator())continue;
+                for(int i=0;i<3;i++){
+                    BlockPos pos=sites.position(i);
+                    if(pos!=null&&pos.closerToCenterThan(p.position(),12)&&l.hasChunkAt(pos)&&l.getBlockState(pos).is(Blocks.BIRCH_PLANKS))win(p,i==0?9:i==1?111:33);
                 }
+                if(l.getEntitiesOfClass(Villager.class,p.getBoundingBox().inflate(12),v->v.isAlive()&&v.getTags().contains("nadya_papa")).stream().anyMatch(p::hasLineOfSight))win(p,10);
             }
         });
         UseEntityCallback.EVENT.register((player,l,hand,entity,hit)->{
-            if(!(entity instanceof Villager v)||player.isSpectator())return InteractionResult.PASS;
+            if(!(entity instanceof Villager v)||player.isSpectator()||!player.isAlive()||Stands.frozen(player))return InteractionResult.PASS;
             for(int i=0;i<NAMES.length;i++)if(v.getTags().contains("nadya_npc_"+i)){
-                if(player instanceof ServerPlayer p && p.distanceTo(v)<=6)talk(p,v,i);
+                if(player instanceof ServerPlayer p && v.isAlive()&&p.distanceTo(v)<=6&&p.hasLineOfSight(v))talk(p,v,i);
                 return InteractionResult.SUCCESS;
             }
             return InteractionResult.PASS;
@@ -65,7 +74,7 @@ public final class Places {
         int index=switch(name.toLowerCase(java.util.Locale.ROOT)){case "teiku"->0;case "dodo"->1;case "club"->2;default->-1;};
         if(index<0||p.level()!=p.getServer().overworld())return null;
         var sites=p.level().getDataStorage().computeIfAbsent(Sites.TYPE);
-        return index<sites.positions.size()?BlockPos.of(sites.positions.get(index)):null;
+        return sites.position(index);
     }
     private static void talk(ServerPlayer p,Villager v,int role){
         VisualGestures.emit(v,"talk");
@@ -81,8 +90,9 @@ public final class Places {
         }
         win(p,role==0?9:111);
         if(role==1)win(p,112);
-        p.openMenu(new SimpleMenuProvider((id,inv,user)->new Shop(id,p,v,role*6),
+        var opened=p.openMenu(new SimpleMenuProvider((id,inv,user)->new Shop(id,p,v,role*6),
             Component.literal(role==0?"Тейку • нажмите на товар":"Додо Пицца • меню")));
+        if(opened.isPresent()&&ServerPlayNetworking.canSend(p,ShopVisual.TYPE))ServerPlayNetworking.send(p,new ShopVisual(opened.getAsInt(),role));
     }
 
     private static void count(ServerPlayer p,String key,int limit,int achievement){
@@ -94,7 +104,7 @@ public final class Places {
         }
     }
 
-    private static class Shop extends ChestMenu {
+    static class Shop extends ChestMenu {
         final Villager seller;
         final int start;
         Shop(int id,ServerPlayer p,Villager seller,int start){
@@ -118,7 +128,7 @@ public final class Places {
             icon(26,"money","Баланс • "+balance(p));
         }
         @Override public boolean stillValid(Player p){
-            return seller.isAlive() && seller.level()==p.level() && seller.distanceTo(p)<=6 && !p.isSpectator();
+            return (start==0||start==6)&&seller.getTags().contains("nadya_npc_"+(start/6))&&seller.isAlive() && seller.level()==p.level() && seller.distanceTo(p)<=6 && !p.isSpectator() && p.isAlive() && !Stands.frozen(p);
         }
         @Override public ItemStack quickMoveStack(Player p,int i){return ItemStack.EMPTY;}
         @Override public void clicked(int i,int button,ClickType type,Player user){
@@ -136,11 +146,11 @@ public final class Places {
                 return;
             }
             give(p,GOODS[n],1);
+            Economy.purchase(p,COST[n],n>=6);
             if(n<4){
                 win(p,11);
                 count(p,"nadya_drink_",50,19);
             }else if(n>=6){
-                Economy.purchase(p,COST[n]);
                 win(p,113);
                 count(p,"nadya_pizza_",10,115);
             }
@@ -170,31 +180,43 @@ public final class Places {
     private static final class Sites extends SavedData {
         static final SavedDataType<Sites> TYPE=new SavedDataType<>("nadyamod_sites",()->new Sites(List.of()),
             Codec.LONG.listOf().fieldOf("positions").codec().xmap(Sites::new,s->s.positions),null);
+        private static final long MISSING=Long.MIN_VALUE;
         final List<Long> positions;
-        int attempt;
-        Sites(List<Long> saved){positions=new ArrayList<>(saved);}
+        final int[] attempts=new int[3];
+        int cursor;
+        Sites(List<Long> saved){positions=new ArrayList<>(saved);while(positions.size()<3)positions.add(MISSING);}
+        BlockPos position(int index){return index>=0&&index<3&&positions.get(index)!=MISSING?BlockPos.of(positions.get(index)):null;}
         void generate(ServerLevel l){
-            int kind=positions.size();
+            int kind=-1;
+            for(int i=0;i<3;i++){int index=(cursor+i)%3;if(position(index)==null){kind=index;break;}}
+            if(kind<0)return;cursor=(kind+1)%3;
             BlockPos spawn=l.getSharedSpawnPos();
-            int radius=new int[]{5,12,24}[kind];
-            double angle=kind*2.1+attempt*2.4;
+            // Try a bounded ring of already loaded chunks; never generate remote terrain or replace buildings.
+            int attempt=attempts[kind]++;
+            int radius=new int[]{5,12,24}[kind]+Math.floorMod(attempt/32,3);
+            double angle=kind*2.1+Math.floorMod(attempt,32)*(Math.PI*2/32);
             int x=((spawn.getX()>>4)+(int)Math.round(radius*Math.cos(angle)))*16+8;
             int z=((spawn.getZ()>>4)+(int)Math.round(radius*Math.sin(angle)))*16+8;
-            attempt++;
-            if(!l.getWorldBorder().isWithinBounds(new BlockPos(x,spawn.getY(),z)))return;
+            if(l.getChunkSource().getChunkNow(x>>4,z>>4)==null)return;
+            if(!l.getWorldBorder().isWithinBounds(new BlockPos(x-5,spawn.getY(),z-5))||!l.getWorldBorder().isWithinBounds(new BlockPos(x+5,spawn.getY(),z+6)))return;
             int top=l.getMinY(),low=l.getMaxY();
             for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++){
                 int y=l.getHeight(Heightmap.Types.WORLD_SURFACE,x+a,z+b);
-                top=Math.max(top,y);
-                low=Math.min(low,y);
+                if(!naturalGround(l.getBlockState(new BlockPos(x+a,y-1,z+b))))return;
+                top=Math.max(top,y);low=Math.min(low,y);
             }
-            if(top+7>l.getMaxY() || low<=l.getMinY() || top-low>4)return;
+            if(top+7>l.getMaxY() || low<=l.getMinY() || top-low>2)return;
             BlockPos base=new BlockPos(x,top,z);
+            for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++)for(int h=0;h<=6;h++){
+                BlockPos at=base.offset(a,h,b);if(!l.getBlockState(at).isAir()||l.getBlockEntity(at)!=null)return;
+            }
+            if(!l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,new net.minecraft.world.phys.AABB(base.getX()-5,base.getY(),base.getZ()-5,base.getX()+6,base.getY()+7,base.getZ()+7),e->true).isEmpty())return;
             build(l,base,kind);
-            positions.add(base.asLong());
-            setDirty();
-            attempt=0;
+            positions.set(kind,base.asLong());setDirty();
         }
+    }
+    private static boolean naturalGround(net.minecraft.world.level.block.state.BlockState state){
+        return state.is(Blocks.GRASS_BLOCK)||state.is(Blocks.DIRT)||state.is(Blocks.COARSE_DIRT)||state.is(Blocks.PODZOL)||state.is(Blocks.MYCELIUM)||state.is(Blocks.SAND)||state.is(Blocks.RED_SAND)||state.is(Blocks.GRAVEL)||state.is(Blocks.STONE)||state.is(Blocks.ANDESITE)||state.is(Blocks.DIORITE)||state.is(Blocks.GRANITE)||state.is(Blocks.SNOW_BLOCK);
     }
 
     private static void put(ServerLevel l,BlockPos pos,Block b){

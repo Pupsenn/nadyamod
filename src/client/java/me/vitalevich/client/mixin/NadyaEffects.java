@@ -9,7 +9,6 @@ import net.minecraft.client.multiplayer.*;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.entity.state.PlayerRenderState;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.sounds.SoundEvents;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.*;
@@ -51,26 +50,25 @@ abstract class NadyaDeath {
     }
 }
 
-@Mixin(ClientPacketListener.class)
-abstract class NadyaSwing {
-    @Inject(method="handleAnimate",at=@At("TAIL"))
-    private void nadyaSignal(ClientboundAnimatePacket packet,CallbackInfo ci){
-        int a=packet.getAction();
-        if(a==ClientboundAnimatePacket.SWING_MAIN_HAND||a==ClientboundAnimatePacket.SWING_OFF_HAND)
-            NadyaModClient.swing(packet.getId(),a==ClientboundAnimatePacket.SWING_OFF_HAND);
-    }
-}
-
 @Mixin(PlayerModel.class)
 abstract class NadyaPose {
     @Inject(method="setupAnim(Lnet/minecraft/client/renderer/entity/state/PlayerRenderState;)V",at=@At("TAIL"))
     private void nadyaPose(PlayerRenderState s,CallbackInfo ci){
-        if(!NadyaModClient.posing(s.id))return;
+        int pose=NadyaModClient.pose(s.id);
+        if(pose<0)return;
         PlayerModel m=(PlayerModel)(Object)this;
+        if(pose==1){
+            m.rightArm.xRot=-1.5f;m.rightArm.zRot=.9f;m.leftArm.xRot=.4f;m.leftArm.zRot=-.35f;
+            m.head.zRot=-.25f;m.body.zRot=.19f;m.rightLeg.zRot=.18f;m.leftLeg.zRot=-.36f;
+        }else if(pose==2){
+            m.rightArm.xRot=-.35f;m.rightArm.zRot=.6f;m.leftArm.xRot=-2.2f;m.leftArm.zRot=-.65f;
+            m.head.zRot=.15f;m.body.zRot=-.15f;m.rightLeg.zRot=.25f;m.leftLeg.zRot=-.15f;
+        }else{
         m.rightArm.xRot=-2.45f;m.rightArm.zRot=.65f;
         m.leftArm.xRot=-.9f;m.leftArm.zRot=-1.05f;
         m.head.zRot=.25f;m.body.zRot=-.19f;
         m.rightLeg.zRot=.38f;m.leftLeg.zRot=-.21f;
+        }
         m.rightSleeve.copyFrom(m.rightArm);m.leftSleeve.copyFrom(m.leftArm);
         m.rightPants.copyFrom(m.rightLeg);m.leftPants.copyFrom(m.leftLeg);
         m.jacket.copyFrom(m.body);
