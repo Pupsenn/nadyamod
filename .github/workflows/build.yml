@@ -17,15 +17,20 @@ jobs:
       - name: setup jdk
         uses: actions/setup-java@v5
         with:
-          java-version: '25'
+          java-version: |
+            21
+            25
           distribution: 'microsoft'
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
       - name: build
         run: ./gradlew build
-      - name: dedicated Fabric GameTests
+      - name: dedicated Fabric GameTests (Loader 0.17.0)
         timeout-minutes: 10
-        run: ./gradlew runNadyaTest --no-daemon --no-configuration-cache
+        run: |
+          ./gradlew -Ploader_version=0.17.0 runNadyaTest --no-daemon --no-configuration-cache
+          grep -F "Loading Minecraft 1.21.8 with Fabric Loader 0.17.0" build/nadya-test/logs/latest.log
+          cp build/nadya-test/logs/latest.log build/loader-0.17.0-server.log
       - name: validate packaged resources
         run: |
           jar=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -print | sort | head -n 1)
@@ -37,19 +42,38 @@ jobs:
         with:
           name: Artifacts
           path: build/libs/
-      - name: real client GameTest (software OpenGL / virtual display)
+      - name: real client GameTest (Loader 0.17.0, software OpenGL)
         timeout-minutes: 12
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri; }
-          xvfb-run -a ./gradlew -PnadyaClientSmoke runClientGameTest --no-daemon --no-configuration-cache
+          xvfb-run -a ./gradlew -Ploader_version=0.17.0 -PnadyaClientSmoke runClientGameTest --no-daemon --no-configuration-cache
+          grep -F "Loading Minecraft 1.21.8 with Fabric Loader 0.17.0" build/run/clientGameTest/logs/latest.log
+          cp build/run/clientGameTest/logs/latest.log build/loader-0.17.0-client.log
+          cp -a build/run/clientGameTest/nadya-asset-evidence build/loader-0.17.0-evidence
+      - name: dedicated Fabric GameTests (Loader 0.17.2)
+        timeout-minutes: 10
+        run: |
+          ./gradlew -Ploader_version=0.17.2 runNadyaTest --no-daemon --no-configuration-cache
+          grep -F "Loading Minecraft 1.21.8 with Fabric Loader 0.17.2" build/nadya-test/logs/latest.log
+          cp build/nadya-test/logs/latest.log build/loader-0.17.2-server.log
+      - name: real client GameTest (Loader 0.17.2, software OpenGL)
+        timeout-minutes: 12
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          xvfb-run -a ./gradlew -Ploader_version=0.17.2 -PnadyaClientSmoke runClientGameTest --no-daemon --no-configuration-cache
+          grep -F "Loading Minecraft 1.21.8 with Fabric Loader 0.17.2" build/run/clientGameTest/logs/latest.log
+          cp build/run/clientGameTest/logs/latest.log build/loader-0.17.2-client.log
       - name: capture client smoke screenshots and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ClientSmokeEvidence
           path: |
+            build/loader-0.17.*-*.log
+            build/loader-0.17.0-evidence/*.png
             **/screenshots/nadya-client-*.png
             build/run/clientGameTest/nadya-asset-evidence/*.png
             run/**/logs/latest.log

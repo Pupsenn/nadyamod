@@ -102,3 +102,8 @@ loom {
 if (providers.gradleProperty('nadyaClientSmoke').isPresent()) {
     apply from: 'client-smoke.gradle'
 }
+
+// The Gradle/Loom daemon uses JDK 25; the game itself is tested on its minimum Java 21.
+tasks.withType(JavaExec).configureEach {
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+}

@@ -29,6 +29,7 @@ def run(path,strict,canonical=None):
         f=data.get('fabric.mod.json',{})
         check(f.get('id')==NS,'mod ID')
         check(f.get('depends',{}).get('minecraft')=='1.21.8','Minecraft 1.21.8')
+        check(f.get('depends',{}).get('fabricloader')=='>=0.17.0','Fabric Loader minimum 0.17.0')
         check(f.get('version') not in ('${version}',None),'manifest version substituted')
         for role,values in f.get('entrypoints',{}).items():
             for v in values:
