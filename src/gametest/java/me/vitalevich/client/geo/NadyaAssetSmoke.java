@@ -115,7 +115,8 @@ public final class NadyaAssetSmoke implements FabricClientGameTest {
             p.getTags().removeIf(t->t.startsWith("ability")||t.equals("stand_active"));
         });
         ctx.runOnClient(mc->{mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);mc.options.hideGui=true;mc.player.setYRot(0);mc.player.setXRot(0);});
-        ctx.waitTicks(12);world.getClientWorld().waitForChunksRender();
+        ctx.waitFor(mc->mc.player!=null&&mc.level.getBlockState(mc.player.blockPosition().below()).is(Blocks.SMOOTH_STONE),400);
+        ctx.waitTicks(12);
     }
     private static void stands(TestSingleplayerContext world,ClientGameTestContext ctx){
         final int entity=ctx.computeOnClient(mc->mc.player.getId());
@@ -206,7 +207,7 @@ public final class NadyaAssetSmoke implements FabricClientGameTest {
     }
     @Override public void runTest(ClientGameTestContext ctx){
         try(TestSingleplayerContext world=ctx.worldBuilder().setUseConsistentSettings(true).create()){
-            world.getClientWorld().waitForChunksRender();ctx.waitFor(mc->mc.level!=null&&mc.player!=null&&mc.screen==null,400);
+            ctx.waitFor(mc->mc.level!=null&&mc.player!=null&&mc.screen==null&&!mc.level.getBlockState(mc.player.blockPosition().below()).isAir(),400);
             fixture(world,ctx);checkAllBaked(ctx);stands(world,ctx);mobs(world,ctx);pets(world,ctx);paintings(world,ctx);
             ctx.runOnClient(mc->mc.options.hideGui=false);
         }

@@ -69,8 +69,8 @@ public final class NadyaClientSmoke implements FabricClientGameTest {
     }
     @Override public void runTest(ClientGameTestContext ctx){
         try(TestSingleplayerContext world=ctx.worldBuilder().setUseConsistentSettings(true).create()){
-            world.getClientWorld().waitForChunksRender();
-            ctx.waitFor(mc->mc.level!=null&&mc.player!=null&&mc.screen==null,400);
+            ctx.waitFor(mc->mc.level!=null&&mc.player!=null&&mc.screen==null&&!mc.level.getBlockState(mc.player.blockPosition().below()).isAir(),400);
+            ctx.waitTicks(5);
             world.getServer().runOnServer(server->{
                 var p=server.getPlayerList().getPlayers().getFirst();
                 p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Core.item("glasses")));
