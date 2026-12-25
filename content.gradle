@@ -5,9 +5,10 @@ sourceSets.main.resources.srcDir generatedDir
 def content = tasks.register('generateNadya') {
     def titles = file('achievements.txt')
     def artistItems = file('src/main/resources/assets/nadyamod/textures/item')
+    def artistSounds = file('src/main/resources/assets/nadyamod/sounds')
     inputs.file titles
     inputs.files fileTree(artistItems)
-    inputs.files fileTree('src/main/resources/assets/nadyamod/sounds')
+    inputs.files fileTree(artistSounds)
     inputs.files fileTree('src/main/resources/assets/nadyamod/textures/block')
     outputs.dir generatedDir
     doLast {
@@ -61,7 +62,7 @@ def content = tasks.register('generateNadya') {
         }
         ['embroidery.stitch','boss.ram','boss.stun','boss.wake','boss.chat_attack','player.vomit','stand.summon','stand.pose','mge.golem_hurt','mge.golem_attack','mge.golem_death','stand.joseph_react','economy.bet','economy.win','economy.loss','economy.error','pizza.bite'].each{event->
             String path=event.replace('.','/')
-            if(file('src/main/resources/assets/nadyamod/sounds/'+path+'.ogg').isFile())sounds[event]=[sounds:[[name:'nadyamod:'+path]]]
+            if(new File(artistSounds,path+'.ogg').isFile())sounds[event]=[sounds:[[name:'nadyamod:'+path]]]
         }
         json(a+'sounds',sounds)
         lang['block.nadyamod.raspberry_bush']='Куст малины'
