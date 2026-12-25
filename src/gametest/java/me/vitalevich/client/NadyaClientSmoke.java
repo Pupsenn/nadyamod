@@ -94,7 +94,7 @@ public final class NadyaClientSmoke implements FabricClientGameTest {
                 boolean noArt=mc.getResourceManager().getResource(ResourceLocation.parse(GeoAssetContract.textureFile("wild_boar"))).isEmpty();
                 if(noArt){
                     require(GeoRuntime.replacement(e)==null,"Missing author art must not create invalid Geo renderer");
-                    require(selected instanceof GoatRenderer,"Vanilla goat renderer remains usable without art");
+                    require(GoatRenderer.class.isInstance(selected),"Vanilla goat renderer remains usable without art");
                 }
             });
             ctx.waitTicks(5);
