@@ -274,17 +274,38 @@ public final class Places {
         Sites(List<Long> saved){positions=new ArrayList<>(saved);while(positions.size()<3)positions.add(MISSING);}
         BlockPos position(int index){return index>=0&&index<3&&positions.get(index)!=MISSING?BlockPos.of(positions.get(index)):null;}
         private long nextTeikuSearch;
+        private java.util.Set<Long> searchPausedAt;
+        private final int[] teikuRejected=new int[6];
+        private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger("NadyaSites");
+        private void reject(int kind,int reason){if(kind==0)teikuRejected[reason]++;}
         void generate(ServerLevel l){
             // Fixed work budget; prioritize nearby Teiku, keep the other two searches progressing.
             int budget=6;
-            if(position(0)==null&&l.getGameTime()>=nextTeikuSearch){
+            if(searchPausedAt!=null&&!searchPausedAt.equals(playerChunks(l))){
+                searchPausedAt=null;
+                nextTeikuSearch=l.getGameTime();
+            }
+            if(position(0)==null&&searchPausedAt==null&&l.getGameTime()>=nextTeikuSearch){
                 for(int i=0;i<4&&position(0)==null;i++){tryCandidate(l,0,attempts[0]++);budget--;}
-                if(attempts[0]%224==0)nextTeikuSearch=l.getGameTime()+300;
+                if(position(0)==null&&attempts[0]%224==0){
+                    nextTeikuSearch=l.getGameTime()+300;
+                    LOG.info("Teiku candidate cycle {} rejected (margin/unloaded/ground/slope/obstacle/entity): {}",attempts[0]/224,java.util.Arrays.toString(teikuRejected));
+                    java.util.Arrays.fill(teikuRejected,0);
+                    if(attempts[0]%448==0){
+                        searchPausedAt=playerChunks(l);
+                        for(ServerPlayer p:l.players())p.sendSystemMessage(Component.literal("Рядом со спавном пока нет безопасного места для Тейку. Поиск возобновится, когда вы исследуете новые чанки."));
+                    }
+                }
             }
             for(int i=0;i<budget;i++){
                 int kind=1+Math.floorMod(cursor++,2);
                 if(position(kind)==null)tryCandidate(l,kind,attempts[kind]++);
             }
+        }
+        private static java.util.Set<Long> playerChunks(ServerLevel l){
+            var chunks=new java.util.HashSet<Long>();
+            for(ServerPlayer p:l.players())chunks.add(p.chunkPosition().toLong());
+            return chunks;
         }
         static BlockPos candidate(BlockPos spawn,int kind,int attempt){
             int dx,dz;
@@ -305,28 +326,52 @@ public final class Places {
             if(position(kind)!=null)return;
             BlockPos spawn=l.getSharedSpawnPos();
             BlockPos center=candidate(spawn,kind,attempt);
-            int x=center.getX(),z=center.getZ();
-            if(kind==0&&center.distSqr(spawn)<400)return;
-            if(l.getChunkSource().getChunkNow(x>>4,z>>4)==null)return;
-            if(!l.getWorldBorder().isWithinBounds(new BlockPos(x-5,spawn.getY(),z-5))||!l.getWorldBorder().isWithinBounds(new BlockPos(x+5,spawn.getY(),z+6)))return;
+            if(l.getChunkSource().getChunkNow(center.getX()>>4,center.getZ()>>4)==null){reject(kind,1);return;}
+            // Exactly one legacy center for Dodo/club. Three safe Teiku footprints per loaded chunk;
+            // on a later pass try other offsets; even the neighbor-update margin stays within the loaded chunk.
+            int[][] offsets=kind!=0?new int[][]{{0,0}}:Math.floorMod(attempt/224,2)==0?
+                new int[][]{{0,0},{-2,-2},{1,0}}:new int[][]{{0,0},{-2,0},{1,-2}};
+            for(int[] offset:offsets){
+                if(position(kind)!=null)return;
+                tryPosition(l,kind,spawn,center.getX()+offset[0],center.getZ()+offset[1]);
+            }
+        }
+        private void tryPosition(ServerLevel l,int kind,BlockPos spawn,int x,int z){
+            if(kind==0&&Math.hypot((double)x-spawn.getX(),(double)z-spawn.getZ())<20){reject(kind,0);return;}
+            if(!l.getWorldBorder().isWithinBounds(new BlockPos(x-5,spawn.getY(),z-5))||!l.getWorldBorder().isWithinBounds(new BlockPos(x+5,spawn.getY(),z+6))){reject(kind,0);return;}
             int top=l.getMinY(),low=l.getMaxY();
+            int[][] heights=new int[11][12];
             for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++){
                 int y=l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x+a,z+b);
-                if(!naturalGround(l.getBlockState(new BlockPos(x+a,y-1,z+b))))return;
+                if(l.getBlockState(new BlockPos(x+a,y-1,z+b)).is(Blocks.SNOW))y--;
+                if(!naturalGround(l.getBlockState(new BlockPos(x+a,y-1,z+b)))){reject(kind,2);return;}
+                heights[a+5][b+5]=y;
                 top=Math.max(top,y);low=Math.min(low,y);
+                if(top-low>(kind==0?4:2)){reject(kind,3);return;}
             }
-            if(top+7>l.getMaxY() || low<=l.getMinY() || top-low>2)return;
+            if(top+7>l.getMaxY() || low<=l.getMinY()){reject(kind,3);return;}
             BlockPos base=new BlockPos(x,top,z);
-            for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++)for(int h=0;h<=6;h++){
-                BlockPos at=base.offset(a,h,b);if(!replaceableNaturalPlant(l.getBlockState(at))||l.getBlockEntity(at)!=null)return;
+            if(kind==0){
+                // The raised platform has verified footing columns and a three-wide scaffold ramp.
+                // Every intervening block must be empty or explicitly natural replaceable vegetation.
+                for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++)if(teikuSupport(a,b)||b==6&&Math.abs(a)<=2){
+                    for(int y=heights[a+5][b+5];y<top;y++){
+                        BlockPos at=new BlockPos(x+a,y,z+b);
+                        if(!replaceableNaturalPlant(l.getBlockState(at))||l.getBlockEntity(at)!=null){reject(kind,4);return;}
+                    }
+                }
             }
-            if(!l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,new net.minecraft.world.phys.AABB(base.getX()-5,base.getY(),base.getZ()-5,base.getX()+6,base.getY()+7,base.getZ()+7),e->true).isEmpty())return;
-            build(l,base,kind);
+            for(int a=-5;a<=5;a++)for(int b=-5;b<=6;b++)for(int h=0;h<=6;h++){
+                BlockPos at=base.offset(a,h,b);if(!replaceableNaturalPlant(l.getBlockState(at))||l.getBlockEntity(at)!=null){reject(kind,4);return;}
+            }
+            if(!l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,new net.minecraft.world.phys.AABB(base.getX()-5,base.getY(),base.getZ()-5,base.getX()+6,base.getY()+7,base.getZ()+7),e->true).isEmpty()){reject(kind,5);return;}
+            build(l,base,kind,heights);
             positions.set(kind,base.asLong());setDirty();
+            if(kind==0)LOG.info("Teiku built at {} (spawn {}, checked chunks {}, prior rejections {})",base,spawn,attempts[0],java.util.Arrays.toString(teikuRejected));
         }
     }
     private static boolean replaceableNaturalPlant(net.minecraft.world.level.block.state.BlockState state){
-        return state.isAir()||state.is(Blocks.SHORT_GRASS)||state.is(Blocks.TALL_GRASS)||state.is(Blocks.FERN)||state.is(Blocks.LARGE_FERN)||state.is(net.minecraft.tags.BlockTags.FLOWERS);
+        return state.isAir()||state.is(Blocks.SHORT_GRASS)||state.is(Blocks.TALL_GRASS)||state.is(Blocks.FERN)||state.is(Blocks.LARGE_FERN)||state.is(Blocks.SNOW)||state.is(net.minecraft.tags.BlockTags.FLOWERS);
     }
     private static boolean naturalGround(net.minecraft.world.level.block.state.BlockState state){
         return state.is(Blocks.GRASS_BLOCK)||state.is(Blocks.DIRT)||state.is(Blocks.COARSE_DIRT)||state.is(Blocks.PODZOL)||state.is(Blocks.MYCELIUM)||state.is(Blocks.SAND)||state.is(Blocks.RED_SAND)||state.is(Blocks.GRAVEL)||state.is(Blocks.STONE)||state.is(Blocks.ANDESITE)||state.is(Blocks.DIORITE)||state.is(Blocks.GRANITE)||state.is(Blocks.SNOW_BLOCK);
@@ -335,12 +380,25 @@ public final class Places {
     private static void put(ServerLevel l,BlockPos pos,Block b){
         l.setBlock(pos,b.defaultBlockState(),3);
     }
-    private static void build(ServerLevel l,BlockPos o,int kind){
+    private static boolean teikuSupport(int x,int z){
+        if(z>5)return false;
+        boolean wall=Math.abs(x)==5||Math.abs(z)==5;
+        return wall&&(Math.abs(x)==5||x%2==0)||(x==-3||x==0||x==3)&&(z==-3||z==0||z==3);
+    }
+    private static void teikuFooting(ServerLevel l,BlockPos floor,int ground){
+        for(int y=ground;y<floor.getY();y++){
+            BlockPos at=new BlockPos(floor.getX(),y,floor.getZ());
+            // Caller verified the gap and natural ground; never replace nonwhitelisted material.
+            if(replaceableNaturalPlant(l.getBlockState(at))&&l.getBlockEntity(at)==null)put(l,at,Blocks.STONE_BRICKS);
+        }
+    }
+    private static void build(ServerLevel l,BlockPos o,int kind,int[][] heights){
         Block accent=new Block[]{Blocks.LIME_CONCRETE,Blocks.ORANGE_CONCRETE,Blocks.DARK_OAK_PLANKS}[kind];
         for(int x=-5;x<=5;x++)for(int z=-5;z<=5;z++){
             BlockPos floor=o.offset(x,0,z);
             boolean wall=Math.abs(x)==5||Math.abs(z)==5;
-            if(wall && (Math.abs(x)==5 || x%2==0)){
+            if(kind==0&&teikuSupport(x,z))teikuFooting(l,floor,heights[x+5][z+5]);
+            else if(kind!=0&&wall && (Math.abs(x)==5 || x%2==0)){
                 for(int h=1;h<=32 && l.getBlockState(floor.below(h)).isAir();h++)
                     put(l,floor.below(h),Blocks.STONE_BRICKS);
             }
@@ -352,7 +410,23 @@ public final class Places {
             }
             put(l,floor.above(5),Math.abs(x)==3&&Math.abs(z)==3?Blocks.SEA_LANTERN:accent);
         }
-        for(int x=-1;x<=1;x++){
+        if(kind==0){
+            // A scaffold column from the verified natural footing through floor height permits
+            // entering even on a four-block slope; side rails protect the doorway edges.
+            for(int x=-1;x<=1;x++){
+                BlockPos entry=o.offset(x,0,6);
+                for(int y=heights[x+5][11];y<=entry.getY();y++){
+                    BlockPos at=new BlockPos(entry.getX(),y,entry.getZ());
+                    if(replaceableNaturalPlant(l.getBlockState(at))&&l.getBlockEntity(at)==null)
+                        l.setBlock(at,Blocks.SCAFFOLDING.defaultBlockState().setValue(ScaffoldingBlock.DISTANCE,0),3);
+                }
+            }
+            for(int x:new int[]{-2,2}){
+                BlockPos rail=o.offset(x,0,6);
+                teikuFooting(l,rail,heights[x+5][11]);
+                put(l,rail,Blocks.BIRCH_PLANKS);put(l,rail.above(),Blocks.SPRUCE_FENCE);
+            }
+        }else for(int x=-1;x<=1;x++){
             BlockPos entry=o.offset(x,0,6);
             int h=1;
             while(h<=32 && l.getBlockState(entry.below(h)).isAir())h++;
